@@ -4,7 +4,7 @@ http://125hvt.ddns.net:21585/vtv2/playlist.m3u8
 #EXTINF:-1 tvg-id="2060" tvg-logo="https://i.imgur.com/HIwJ4lc.png" group-title="KÊNH THIẾT YẾU",Armenia 1 International
 http://amtv.tulixcdn.com/amtv2/am2abr/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="1392" tvg-logo="https://i.imgur.com/kcdg08U.png" group-title="KÊNH THIẾT YẾU",КТК
-http://wz-kt.ktk.kz/ktklive/live.lq/chunklist_w970983742.m3u8
+http://wz-kt.ktk.kz/ktklive/live.lq/playlist.m3u8
 #EXTINF:-1 tvg-id="4" tvg-logo="https://i.imgur.com/DtQX5P2.png" group-title="KÊNH THIẾT YẾU",НТВ
 http://cdn.ntv.ru/ntv-spb/tracks-v1a1/playlist.m3u8
 #EXTINF:-1 tvg-id="4830" tvg-logo="https://i.imgur.com/hV4VIs2.png" group-title="KÊNH THIẾT YẾU",Первый канал Азия
@@ -19,8 +19,6 @@ http://7channel.iptv2022.com/tracks-v5a1/mono.m3u8
 http://live-hq.evgcdn.net/live/285f5f227e988ab4445a2138091d3d62e8d/chunklist.m3u8
 #EXTINF:-1 tvg-id="hungyen" tvg-logo="https://i.imgur.com/fakTCLE.png" group-title="Địa phương",Hưng Yên
 http://live-hq.evgcdn.net/live/285f5449d7d7d2946e0bd2d54b7e60f25a4/chunklist.m3u8
-#EXTINF:-1 tvg-id="haiphong" tvg-logo="https://i.imgur.com/iq9JLb9.png" group-title="Địa phương",Hải Phòng
-http://luuchieu.truyenhinhso.vn/media/live/92B1DFD1EC042E0358662585/index.m3u8
 #EXTINF:-1 tvg-id="haiphong3" tvg-logo="https://i.imgur.com/FEvJhRf.png" group-title="Địa phương",Hải Phòng 3
 http://live-hq.evgcdn.net/live/28548ca35823d41426d8b3da7ed82bdab13/chunklist.m3u8
 #EXTINF:-1 tvg-id="langson" tvg-logo="https://i.imgur.com/yxz02UD.png" group-title="Địa phương",Lạng Sơn
@@ -106,7 +104,7 @@ http://live-3.otcnet.ru/Mezzo/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="2428" tvg-logo="https://i.imgur.com/dYj3XDa.png" group-title="KÊNH ĐẶC SẮC",NANO
 http://s1.tv-nano.com/Nano_rec/tracks-v1a1/mono.ts.m3u8
 #EXTINF:-1 tvg-id="ONBiBi.vn@SD",ON BiBi (1080p)
-http://171.238.180.25:18080//263_0.m3u8?AdaptiveType=HLS&SessionID=5d7ff6be-4769-4d16-8989-b17c488c9b1d
+http://171.238.180.25:18080//263_0.m3u8?AdaptiveType=HLS&SessionID=637317a1-4c66-47da-a2de-3181159bebb6
 #EXTINF:-1 tvg-id="744" tvg-logo="https://i.imgur.com/EMmGnjV.png" group-title="KÊNH BÁN HÀNG",Shopping Live
 http://nonmirya7cc.a.trbcdn.net/livemaster/tzrz5_sazlypl5ot.smil/e04807a8629ae60acc5d8107772c54ea--livemaster--14s4dbpymn_stream1--tracks-v1a1--mono.m3u8?hls_proxy_host=ec9cd910e6c346db2b10a4c2dc95f234
 #EXTINF:-1 tvg-id="tlchd" tvg-logo="https://i.imgur.com/ZStxdQI.png" group-title="KÊNH ĐẶC SẮC",TLC
@@ -115,12 +113,10 @@ http://125hvt.ddns.net:21585/tlc/tracks-v1a1/mono.m3u8
 http://cdn-01.bonus-tv.ru/tvm_edge/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="5600" tvg-logo="https://i.imgur.com/r3u0mxr.png" group-title="KÊNH ĐẶC SẮC",UNIVER TV
 http://cdn.universmotri.ru/live/mq.sdp/playlist.m3u8
-#EXTINF:-1 tvg-id="vtv7hd" tvg-logo="https://vtvgo-next-assets.vtvdigital.vn/prod/images/channel/20260905/2026090510/714cd7639c-vtv7.webp" group-title="TRONG NƯỚC",VTV7
-http://27.67.80.135:18080//195_0.m3u8?AdaptiveType=HLS&SessionID=cc6e31e7-1bfe-421f-a5b3-5e6f58369b8f&MinBw=0&MaxBw=4500000
 #EXTINF:-1 tvg-id="warnertvhd" tvg-logo="https://i.imgur.com/nqiVBVM.png" group-title="KÊNH GIẢI TRÍ",WARNER TV HD
 http://cdn4.skygo.mn/live/disk1/Warner/HLSv3-FTA/Warner-avc1_2089200=7-mp4a_256000_eng=6.m3u8
 #EXTINF:-1 tvg-id="DongNaiTV1.vn@SD",Đồng Nai 1 (480p) [Not 24/7]
-http://118.107.85.4:1935/live/smil:DNTV1.smil/chunklist.m3u8
+http://118.107.85.4:1935/live/smil:DNTV1.smil/chunklist_w747174214_b1384000.m3u8
 #EXTINF:-1 tvg-id="2195" tvg-logo="https://i.imgur.com/wKfB79s.png" group-title="KÊNH THIẾU NHI",Анекдот ТВ
 http://api.dommir.top/ch/Anekdot_TV/playlist.m3u8
 #EXTINF:-1 tvg-id="300003" tvg-logo="https://i.imgur.com/BP7tY6F.png" group-title="KÊNH TIN TỨC",Беларусь 24
@@ -138,7 +134,7 @@ http://dumatv.iptv2022.com/tracks-v2a1/mono.m3u8
 #EXTINF:-1 tvg-id="3203" tvg-logo="https://i.imgur.com/NNmjD9Z.png" group-title="KÊNH ĐẶC SẮC",Звезда Плюс
 http://tvzvezda.bonus-tv.ru/cdn/zvezdaplus/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="2111" tvg-logo="https://i.imgur.com/Ub3gojM.png" group-title="KÊNH ĐẶC SẮC",Калейдоскоп ТВ
-http://serv25.vintera.tv:8081/kaleidoscop/kaleidoscop_sd/chunks.m3u8?nimblesessionid=313957959
+http://serv25.vintera.tv:8081/kaleidoscop/kaleidoscop_sd/chunks.m3u8?nimblesessionid=314224738
 #EXTINF:-1 tvg-id="KVNTV.ru" tvg-logo="https://i.imgur.com/Vw3LFLX.png" group-title="KÊNH GIẢI TRÍ",КВН ТВ
 http://api.dommir.top/ch/KVN_TV/playlist.m3u8
 #EXTINF:-1 tvg-id="2180" tvg-logo="https://i.imgur.com/sMpamNO.png" group-title="KÊNH PHIM TRUYỆN",Кино ТВ
@@ -165,8 +161,6 @@ http://live-tvhope.cdnvideo.ru/tvhope-pull/tvhope_1/tracks-v1a1/mono.ts.m3u8?hls
 http://vod.tuva.ru/nst/tracks-v1a1/mono.ts.m3u8
 #EXTINF:-1 tvg-id="300105" tvg-logo="https://i.imgur.com/ZZxzueO.png" group-title="KÊNH ĐẶC SẮC",Наука 2.0
 http://vod.tuva.ru/nauka2/tracks-v1a1/mono.m3u8
-#EXTINF:-1 tvg-id="2450" tvg-logo="https://i.imgur.com/67ZVDKW.png" group-title="KÊNH ĐẶC SẮC",Наша Тема
-http://live-3.otcnet.ru/nashatema/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="2224" tvg-logo="https://i.imgur.com/pDc665V.png" group-title="KÊNH THIẾU NHI",О! International
 http://cdn4.skygo.mn/live/disk1/O_Int/HLSv3-FTA/O_Int-avc1_2000000=15-mp4a_256000_eng=12.m3u8
 #EXTINF:-1 tvg-id="2166" tvg-logo="https://i.postimg.cc/3xPB5cfP/Otkriti-mir.png" group-title="KÊNH ĐẶC SẮC",Открытый мир
