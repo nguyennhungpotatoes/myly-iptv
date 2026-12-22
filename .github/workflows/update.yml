@@ -1,0 +1,68 @@
+name: Update IPTV playlists
+
+on:
+  schedule:
+    # 19:00 UTC = 02:00 sáng giờ Việt Nam (sau lịch 01:00 của khanh71)
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - "update.py"
+      - ".github/workflows/update.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-iptv
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Kiểm tra cú pháp update.py
+        run: python -m py_compile update.py
+
+      - name: Chạy update.py
+        run: python update.py
+
+      - name: Commit và push nếu playlist thay đổi
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Lần chạy đầu tiên 2 file còn chưa được git theo dõi, nên phải stage
+          # trước rồi mới so sánh; nếu không `git diff` sẽ không thấy gì.
+          # Cũng phải kiểm tra file tồn tại: khi không có kênh hợp lệ, update.py
+          # cố ý không ghi file nào.
+          for f in android44.m3u http-only.m3u; do
+            if [ ! -f "$f" ]; then
+              echo "Không thấy $f — update.py không tạo được playlist, bỏ qua commit."
+              exit 0
+            fi
+          done
+
+          git add -A -- android44.m3u http-only.m3u
+
+          if git diff --cached --quiet -- android44.m3u http-only.m3u; then
+            echo "Không có thay đổi thực tế trong android44.m3u / http-only.m3u — bỏ qua commit."
+            exit 0
+          fi
+
+          git diff --cached --stat -- android44.m3u http-only.m3u
+          STAMP=$(TZ=Asia/Ho_Chi_Minh date '+%Y-%m-%d %H:%M')
+          git commit -m "chore: cập nhật playlist IPTV (${STAMP} ICT)"
+          # HEAD:main hoạt động cả khi checkout ở detached HEAD (lịch chạy)
+          git push origin HEAD:main
