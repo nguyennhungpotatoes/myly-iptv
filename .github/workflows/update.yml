@@ -65,4 +65,4 @@ jobs:
           STAMP=$(TZ=Asia/Ho_Chi_Minh date '+%Y-%m-%d %H:%M')
           git commit -m "chore: cập nhật playlist IPTV (${STAMP} ICT)"
           # HEAD:main hoạt động cả khi checkout ở detached HEAD (lịch chạy)
-          git push origin HEAD:main
+          git push origin HEAD:${{ github.ref_name }}
