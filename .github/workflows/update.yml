@@ -47,17 +47,17 @@ jobs:
           # trước rồi mới so sánh; nếu không `git diff` sẽ không thấy gì.
           # Cũng phải kiểm tra file tồn tại: khi không có kênh hợp lệ, update.py
           # cố ý không ghi file nào.
-          for f in android44.m3u http-only.m3u; do
+          for f in all.m3u android44.m3u http-only.m3u; do
             if [ ! -f "$f" ]; then
               echo "Không thấy $f — update.py không tạo được playlist, bỏ qua commit."
               exit 0
             fi
           done
 
-          git add -A -- android44.m3u http-only.m3u
+          git add -A -- all.m3u android44.m3u http-only.m3u
 
-          if git diff --cached --quiet -- android44.m3u http-only.m3u; then
-            echo "Không có thay đổi thực tế trong android44.m3u / http-only.m3u — bỏ qua commit."
+          if git diff --cached --quiet -- all.m3u android44.m3u http-only.m3u; then
+            echo "Không có thay đổi thực tế trong 3 playlist — bỏ qua commit."
             exit 0
           fi
 
@@ -65,4 +65,4 @@ jobs:
           STAMP=$(TZ=Asia/Ho_Chi_Minh date '+%Y-%m-%d %H:%M')
           git commit -m "chore: cập nhật playlist IPTV (${STAMP} ICT)"
           # HEAD:main hoạt động cả khi checkout ở detached HEAD (lịch chạy)
-          git push origin HEAD:main
+          git push origin HEAD:${{ github.ref_name }}
