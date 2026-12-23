@@ -47,6 +47,10 @@ FALLBACK_SOURCES = [
 # làm lưới an toàn cuối cùng.
 EXTRA_SOURCES = [
     "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u",
+    "https://raw.githubusercontent.com/hoiquanclick/hoiquan/refs/heads/main/vip.m3u",
+    "https://raw.githubusercontent.com/vuminhthanh12/vuminhthanh12/refs/heads/main/vmttv",
+    "https://raw.githubusercontent.com/Hannstcott/SunshineTr/refs/heads/main/sunshinetv.m3u",
+    "https://gist.githubusercontent.com/vietlubu/692041ad78298d5492e8e8da888135d3/raw/3ecad1956e57080acbc97a0262bb3db9cdfd3c2d/IPTV-FPT.m3u",
 ]
 
 # BLOCK_SOURCES: URL hoặc tên miền nguồn cần bỏ qua ngay ở tầng nguồn.
