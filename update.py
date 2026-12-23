@@ -98,6 +98,7 @@ MAX_BITRATE_OK = 3_500_000   # 3.5 Mbps
 
 OUTPUT_MAIN = "android44.m3u"
 OUTPUT_HTTP = "http-only.m3u"
+OUTPUT_ALL = "all.m3u"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -1375,8 +1376,10 @@ def main():
 
     # ── Chấm điểm lại theo độ phân giải, khử trùng, sắp xếp ───────────────
     # Kênh ghim hoà điểm được ưu tiên giữ suất, nên gộp chung trước khi giới hạn
-    final_channels = limit_per_name(dedupe_by_url(passed))
-    final_channels = sort_channels(final_channels)
+    deduped = dedupe_by_url(passed)
+    # Bảng tổng hợp: mọi kênh còn sống sau khử trùng, KHÔNG giới hạn 2 luồng/kênh
+    aggregate_channels = sort_channels(deduped)
+    final_channels = sort_channels(limit_per_name(deduped))
 
     http_only = [c for c in final_channels if c["url"].lower().startswith("http://")]
 
@@ -1413,16 +1416,19 @@ def main():
     log(render_table2(reasons))
 
     log("\nKẾT QUẢ")
-    log(f"  android44.m3u : {len(final_channels)} kênh (HTTP {http_main} / HTTPS {https_main})")
-    log(f"  http-only.m3u : {len(http_only)} kênh")
+    log(f"  {OUTPUT_ALL}       : {len(aggregate_channels)} kênh (tất cả kênh sống, khử trùng)")
+    log(f"  {OUTPUT_MAIN} : {len(final_channels)} kênh (HTTP {http_main} / HTTPS {https_main})")
+    log(f"  {OUTPUT_HTTP} : {len(http_only)} kênh")
 
     # ── Ghi file, có cơ chế an toàn ───────────────────────────────────────
     log("\n[GHI FILE]")
     if not final_channels:
-        log("  ! Không có kênh hợp lệ -> KHÔNG ghi đè 2 file .m3u cũ.")
+        log("  ! Không có kênh hợp lệ -> KHÔNG ghi đè playlist .m3u cũ.")
     else:
+        write_playlist(OUTPUT_ALL, render_m3u(aggregate_channels))
         write_playlist(OUTPUT_MAIN, render_m3u(final_channels))
         write_playlist(OUTPUT_HTTP, render_m3u(http_only))
+        log(f"  ✓ {OUTPUT_ALL} ({len(aggregate_channels)} kênh)")
         log(f"  ✓ {OUTPUT_MAIN} ({len(final_channels)} kênh)")
         log(f"  ✓ {OUTPUT_HTTP} ({len(http_only)} kênh)")
 
@@ -1468,6 +1474,7 @@ def main():
         or "| Lý do | Số kênh |\n|---|---|"
     )
     summary_parts.append("\n## Kết quả\n")
+    summary_parts.append(f"- `{OUTPUT_ALL}`: **{len(aggregate_channels)}** kênh (tất cả kênh sống, khử trùng)")
     summary_parts.append(f"- `{OUTPUT_MAIN}`: **{len(final_channels)}** kênh (HTTP {http_main} / HTTPS {https_main})")
     summary_parts.append(f"- `{OUTPUT_HTTP}`: **{len(http_only)}** kênh")
     if pinned_kept:

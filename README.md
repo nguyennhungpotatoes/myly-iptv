@@ -1,78 +1,35 @@
-# myly-iptv
+# MyLy IPTV
 
-Playlist IPTV tự động cập nhật mỗi ngày, tối ưu riêng cho tivi **Asanzo 32E800 (Android 4.4.4 / API 19)** chạy app [`thisisfaizi/tv-channels`](https://github.com/thisisfaizi/tv-channels) v1.7.0.
+Hệ thống tự động tổng hợp, lọc trùng và kiểm tra độ ổn định danh sách phát IPTV do **Phùng Đức Thanh Hải (Hai Phung)** duy trì, ưu tiên khả năng vận hành thực tế trên các thiết bị cũ — đặc biệt là **Android 4.4.4 KitKat (API 19)** như **Asanzo 32E800**.
+
+## Thông tin dự án
+
+Dự án tự động thu thập, chuẩn hóa mã hóa UTF-8, loại bỏ liên kết trùng lặp/lỗi và xuất ra **3 đường link** phục vụ từng nhóm thiết bị:
+
+- **Đường link tổng hợp (`all.m3u`):** Tất cả kênh còn sống sau khi kiểm tra truy cập và khử trùng lặp; không giới hạn số luồng trùng tên.
+- **Đường link tối ưu Android 4.4.4 KitKat (`android44.m3u`):** Giữ nguyên đường dẫn đã tích hợp trong ứng dụng **MyLy TV**, cân bằng giữa số lượng kênh và độ tương thích trên API 19; tối đa 2 luồng mỗi tên kênh.
+- **Đường link chỉ HTTP (`http-only.m3u` — Siêu tối ưu Android 4.4.4 KitKat):** Chỉ giữ luồng `http://` từ danh sách Android 4.4.4 nhằm tránh lỗi TLS/chứng chỉ trên thiết bị cũ hoặc ROM rút gọn.
+
+> Lưu ý vận hành: Danh sách nguồn đầu vào được quản lý nội bộ trong quy trình tổng hợp và không công bố trực tiếp trong tài liệu nhằm giữ sự ổn định cho hệ thống.
 
 ## Đường link cố định
 
-Dán trực tiếp vào app trên tivi:
+- **Tổng hợp:** `https://raw.githubusercontent.com/nguyennhungpotatoes/myly-iptv/main/all.m3u`
+- **Tối ưu Android 4.4.4:** `https://raw.githubusercontent.com/nguyennhungpotatoes/myly-iptv/main/android44.m3u`
+- **Chỉ HTTP:** `https://raw.githubusercontent.com/nguyennhungpotatoes/myly-iptv/main/http-only.m3u`
 
-| Playlist | Link raw |
-|---|---|
-| Đầy đủ (HTTP + HTTPS) | `https://raw.githubusercontent.com/nguyennhungpotatoes/myly-iptv/main/android44.m3u` |
-| Chỉ HTTP | `https://raw.githubusercontent.com/nguyennhungpotatoes/myly-iptv/main/http-only.m3u` |
+Dán link phù hợp trực tiếp vào ứng dụng MyLy TV trên tivi.
 
-Ưu tiên `android44.m3u`. Bản `http-only.m3u` dành cho trường hợp tivi xử lý TLS kém hoặc mạng chập chờn — kênh `http://` bỏ được bước bắt tay TLS nên mở nhanh hơn hẳn.
+## Tương thích thiết bị cũ
 
-## Cách hoạt động
+Bản `android44.m3u` được giữ tối đa 2 luồng mỗi tên kênh; `all.m3u` không áp dụng giới hạn này. `http-only.m3u` chỉ lấy các luồng HTTP đã qua kiểm tra tương thích.
 
-Mỗi ngày lúc **02:00 sáng giờ Việt Nam** (19:00 UTC, sau lịch chạy 01:00 của `khanh71`), GitHub Actions sẽ:
+- Tối ưu cho Android 4.4.4 KitKat (API 19), hạn chế header/thuộc tính lạ dễ làm văng parser cũ.
+- Ưu tiên luồng phản hồi nhanh, giảm tình trạng treo giao diện khi dò danh sách trên TV RAM thấp.
+- Hỗ trợ cơ chế dự phòng giữa các lớp danh sách để người dùng chuyển nhanh khi một luồng gặp sự cố.
 
-1. Clone `khanh71/All-In-One-IPTV`, đọc tĩnh các file `.py`, `.yml`, `.json`, `.txt`, `.sh` và các dòng header `#EXTM3U-SOURCE:` trong `.m3u` để tự phát hiện **toàn bộ nguồn đầu vào** — kể cả nguồn đang bật, nguồn bị comment/tắt, và URL được ghép từ biến trong Python. Không chạy, không `import`, không `eval` bất kỳ mã nào tải từ repo nguồn; chỉ đọc bằng regex và `ast`.
-2. Tải kiểm tra từng nguồn, gộp và khử trùng toàn bộ kênh.
-3. Kiểm tra từng kênh có thật sự phát được trên Android 4.4.4: quét sâu 2 lớp HLS (master → media playlist), loại DRM/`#EXT-X-KEY`, loại fMP4/`.m4s`/`#EXT-X-MAP`, loại codec HEVC/AV1/AC-3/Opus, loại kênh chết và kênh dùng header kiểu VLC.
-4. Chấm điểm, xếp `http://` lên trước, ưu tiên phân đoạn `.ts` và độ phân giải 480p–720p, giữ tối đa 2 luồng/kênh.
-5. Ghi lại `android44.m3u` và `http-only.m3u`, chỉ commit khi nội dung thật sự thay đổi.
+## Miễn trừ trách nhiệm
 
-Nếu một lần chạy không tìm được kênh nào hợp lệ, script sẽ **không ghi đè** 2 file đang có — playlist cũ được giữ nguyên.
-
-## Tùy chỉnh ngay trên web GitHub
-
-Mở `update.py`, mọi thứ cần sửa đều nằm trong khối cấu hình ở đầu file.
-
-**Thêm nguồn riêng** — thêm URL vào `EXTRA_SOURCES`:
-
-```python
-EXTRA_SOURCES = [
-    "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u",
-    "https://nguon-cua-ban.example.com/list.m3u",
-]
-```
-
-**Ghim một kênh** để nó luôn có mặt và luôn được xếp đầu nhóm — thêm vào `PINNED_CHANNELS`:
-
-```python
-PINNED_CHANNELS = [
-    {"name": "VTV2", "group": "VTV", "tvg_id": "vtv2hd", "tvg_logo": "",
-     "url": "http://125hvt.ddns.net:21585/vtv2/playlist.m3u8"},
-]
-```
-
-Kênh ghim được cộng 30 điểm, được miễn `BLOCK_DOMAINS`, và được **bảo vệ**: nếu lần kiểm tra từ IP nước ngoài của GitHub Actions thất bại (timeout, SSL, HTTP lỗi) thì kênh vẫn được giữ lại, vì nó vẫn phát tốt từ Việt Nam.
-
-**Chặn nguồn hoặc tên miền xấu** — `BLOCK_SOURCES` (chặn cả nguồn đầu vào) và `BLOCK_DOMAINS` (chặn kênh theo tên miền). Mặc định đã chặn `freem3u.xyz` (hay trả 502) và `dethich.pw` (redirect VieNow tách track + token động).
-
-Sau khi sửa, workflow tự chạy lại vì `push` có thay đổi `update.py`; hoặc vào tab **Actions** → *Update IPTV playlists* → **Run workflow**.
-
-### Về `FALLBACK_SOURCES`
-
-Để trống là bình thường: bước tự khám phá đã lo phần lớn trường hợp. Danh sách này chỉ dùng khi clone repo nguồn thất bại hoặc không tìm thấy nguồn nào. Muốn có lưới an toàn, chạy `python update.py` một lần trên máy — cuối log sẽ in ra khối `FALLBACK_SOURCES` gợi ý với đúng những nguồn thật sự trả `#EXTM3U` hợp lệ, dán vào là xong.
-
-## Lưu ý về IP nước ngoài
-
-GitHub Actions chạy trên hạ tầng nước ngoài, nên một số kênh Việt Nam bị geo-block hoặc timeout từ đó dù vẫn phát tốt trong nước. Đó là lý do `PINNED_CHANNELS` tồn tại và có cơ chế bảo vệ riêng. Nếu playlist ra ít kênh hơn mong đợi, hãy chạy thử `python update.py` trên máy ở Việt Nam để so sánh — máy trong nước sẽ thấy nhiều kênh sống hơn.
-
-## Chạy thủ công trên máy
-
-```bash
-python update.py
-```
-
-Cần Python 3.10+, `git` và `curl` trong PATH (trên Windows script tự dùng `curl.exe`). Script in ra bảng phân tích từng nguồn, bảng lý do loại kênh, số kênh của 2 file đầu ra và 20 dòng đầu của `android44.m3u`.
-
-Chỉ cần commit và push khi bạn đã xem kết quả:
-
-```bash
-git add update.py .github/workflows/update.yml README.md android44.m3u http-only.m3u
-git commit -m "feat: tự động đồng bộ nguồn IPTV cho Android 4.4.4"
-git push origin main
-```
+- Dự án chỉ đóng vai trò công cụ kỹ thuật tổng hợp và định dạng lại danh sách phát; tác giả **không lưu trữ, phát lại trực tiếp hay sở hữu bản quyền** đối với nội dung truyền hình từ các đường dẫn bên thứ ba.
+- Tính khả dụng, tốc độ đường truyền, lịch phát sóng và chất lượng từng kênh phụ thuộc hoàn toàn vào máy chủ gốc cũng như nhà mạng tại thời điểm xem (đặc biệt trên thiết bị cũ có thể phát sinh lỗi do giới hạn phần cứng/TLS).
+- Người dùng tự chịu trách nhiệm khi sử dụng danh sách phát và tuân thủ quy định pháp luật, điều khoản dịch vụ tại địa phương.
