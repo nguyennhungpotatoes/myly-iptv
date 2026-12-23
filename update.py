@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -141,14 +142,31 @@ DRM_PATTERNS = [
     (r'#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="[^"]*\.(?:fmp4|m4s)"', "audio track fMP4"),
 ]
 
-GROUP_ORDER_KEYS = [
-    ("vtv", 0),
-    ("htv", 1),
-    ("thiết yếu", 2),
-    ("thiet yeu", 2),
-    ("địa phương", 3),
-    ("dia phuong", 3),
+# Nhóm chuẩn hoá (KHÔNG dùng emoji — KitKat thiếu font emoji sẽ ra ô vuông).
+# Thứ tự = thứ tự sắp xếp nhóm trong playlist.
+# So khớp trên text đã bỏ dấu (strip_diacritics) + lowercase, nên pattern chỉ cần ASCII.
+GROUP_CATEGORIES = [
+    ("VTV & Thiet yeu",     r"\b(?:vtv|thiet yeu|qpvn|quoc hoi)"),
+    ("HTV & VTC",           r"\b(?:htv|vtc)"),
+    ("Phim & Giai tri",     r"\b(?:phim|giai tri|movie|cinema|entertainment|series)\b"),
+    ("The thao",            r"\b(?:the thao|sport|euro|world cup)"),
+    ("Thieu nhi",           r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)"),
+    ("Kham pha & Tai lieu", r"\b(?:kham pha|tai lieu|discover|document|geographic|animal|khoa hoc|nature|history)"),
+    ("Dia phuong",          r"\b(?:dia phuong|local|thvl|hanoic|ptth)"),
+    ("Am nhac",             r"\b(?:am nhac|nhac|music|mtv)"),
+    ("Tin tuc & Quoc te",   r"\b(?:tin tuc|news|antv|quoc te|international|cnn|bbc|aljazeera|thoi su|world)"),
 ]
+GROUP_FALLBACK = "Kenh khac"
+GROUP_RANKS = {name: rank for rank, (name, _pattern) in enumerate(GROUP_CATEGORIES)}
+GROUP_RANKS[GROUP_FALLBACK] = len(GROUP_CATEGORIES)
+
+# Kênh VN thiết yếu: chỉ coi là chết thật khi 404/410 hoặc lỗi DNS.
+# 403/451/timeout/SSL từ IP nước ngoài của GitHub Actions -> soft-pass giữ lại.
+# Chỉ chặn biên đầu (khớp cả VTV1, HTV7, VTVCab, SCTV3...).
+VN_SOFT_PASS_RE = re.compile(
+    r"(?<![a-z0-9])(?:vtv|htv|vtc|antv|qpvn|quoc\s*hoi|thvl|sctv)",
+    re.IGNORECASE,
+)
 
 # Mã lỗi curl -> nhóm lý do
 CURL_SSL_ERRORS = {35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 83, 90, 91}
@@ -207,9 +225,10 @@ def read_text(path):
 # CURL
 # ══════════════════════════════════════════════════════════════════════════
 
-def curl_fetch(url, timeout=CHANNEL_TIMEOUT, use_cache_buster=False):
+def curl_fetch(url, timeout=CHANNEL_TIMEOUT, user_agent=None, referer=None):
     """
     Tải URL bằng curl, body ghi ra file tạm (đã giải nén nhờ --compressed).
+    user_agent/referer: giữ nguyên UA/Referer từ nguồn kênh nếu có.
 
     Trả dict: ok_net, code, effective_url, body, curl_code, err_msg.
     """
@@ -223,7 +242,11 @@ def curl_fetch(url, timeout=CHANNEL_TIMEOUT, use_cache_buster=False):
             "--tlsv1.2", "--tls-max", "1.2",
             "--connect-timeout", str(CONNECT_TIMEOUT),
             "-m", str(timeout),
-            "-A", USER_AGENT,
+            "-A", user_agent or USER_AGENT,
+        ]
+        if referer:
+            cmd += ["-e", referer]
+        cmd += [
             "-w", "%{http_code}\t%{url_effective}",
             "-o", tmp_path,
             url,
@@ -624,7 +647,7 @@ def parse_playlist(text):
         if pending is None:
             # URL không có #EXTINF đi kèm vẫn nhận, tên tạm để trống
             pending = {"name": "", "group": "", "tvg_id": "", "tvg_logo": ""}
-        if not is_http_url(line):
+        if not is_http_url(line.split("|", 1)[0]):
             continue
         channel = dict(pending)
         channel["url"] = line
@@ -902,11 +925,55 @@ def inspect_media_playlist(fetch):
     return True, "", flags
 
 
+def strip_diacritics(text):
+    """'VTV & Thiết yếu' -> 'VTV & Thiet yeu' — dùng cho so khớp không dấu."""
+    nfkd = unicodedata.normalize("NFD", text or "")
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def is_vn_essential(name, group=""):
+    """Kênh VN thiết yếu: VTV/HTV/VTC/ANTV/QPVN/Quốc hội/THVL/SCTV..."""
+    text = strip_diacritics(f"{name} {group}").lower()
+    return bool(VN_SOFT_PASS_RE.search(text))
+
+
+def is_fatal_fetch(fetch):
+    """
+    Chỉ 404/410 hoặc lỗi DNS mới là bằng chứng kênh chết thật.
+    403/451/timeout/SSL... từ IP nước ngoài của GitHub Actions có thể chỉ
+    là geo-block — không đủ cơ sở để loại kênh.
+    """
+    if fetch["code"] in (404, 410):
+        return True
+    if fetch["curl_code"] in CURL_DNS_ERRORS:
+        return True
+    return False
+
+
+def split_pipe_options(url):
+    """
+    Tách đuôi kiểu VLC (|User-Agent=...|Referer=...) khỏi URL kênh.
+    Trả (base_url, pipe_suffix, options). Suffix được GIỮ NGUYÊN để ghi lại
+    vào M3U đúng như nguồn phát; khi kiểm tra dùng base_url kèm header.
+    """
+    if "|" not in url:
+        return url, "", {}
+    idx = url.find("|")
+    base, suffix = url[:idx].strip(), url[idx:]
+    opts = {}
+    for chunk in suffix.split("|")[1:]:
+        key, _sep, value = chunk.strip().partition("=")
+        if key.strip():
+            opts[key.strip().lower()] = value.strip()
+    return base, suffix, opts
+
+
 def check_channel(channel):
     """
     Kiểm tra một kênh có phát được trên Android 4.4.4 không.
 
-    Trả dict: ok, final_url, reason, score, flags, network_failed.
+    Trả dict: ok, final_url, reason, score, flags, network_failed
+    (kèm soft_pass/soft_reason nếu được giữ lại nhờ whitelist VN).
     """
     url = channel["url"]
     result = {
@@ -916,83 +983,128 @@ def check_channel(channel):
         "score": 0,
         "flags": {},
         "network_failed": False,
+        "soft_pass": False,
+        "soft_reason": "",
     }
 
-    # 1. Header kiểu VLC (|Referer=, |User-Agent=...) — tv-channels 1.7.0 không hỗ trợ
-    if "|" in url:
-        result["reason"] = "VLC pipe header"
-        return result
-
-    # 2. Blocklist theo tên miền (trừ kênh ghim)
     pinned = channel.get("pinned", False)
-    if not pinned and matches_any_domain(url, BLOCK_DOMAINS):
-        result["reason"] = "Blocklist domain"
+    base_url, pipe_suffix, pipe_opts = split_pipe_options(url)
+    # Kênh ghim hoặc kênh VN thiết yếu: chỉ 404/410/DNS mới giết được
+    soft_pass = pinned or is_vn_essential(channel.get("name", ""), channel.get("group", ""))
+
+    request_headers = {
+        "user_agent": pipe_opts.get("user-agent") or None,
+        "referer": pipe_opts.get("referer") or None,
+    }
+
+    def do_fetch(target):
+        return curl_fetch(
+            target,
+            timeout=CHANNEL_TIMEOUT,
+            user_agent=request_headers["user_agent"],
+            referer=request_headers["referer"],
+        )
+
+    def soft_keep(reason):
+        """Giữ kênh VN khi không xác minh được (geo-block/timeout từ IP nước ngoài)."""
+        result["ok"] = True
+        result["soft_pass"] = True
+        result["soft_reason"] = reason
+        result["final_url"] = url  # giữ nguyên URL + UA/Referer gốc khi ghi M3U
+        result["flags"] = {}
+        result["score"] = score_channel(base_url, {}, pinned)
         return result
 
-    # 3. Tải lớp 1
-    fetch = curl_fetch(url, timeout=CHANNEL_TIMEOUT)
-    if not fetch["ok_net"]:
-        result["network_failed"] = True
-        result["reason"] = curl_error_reason(fetch) or "Lỗi mạng"
+    def die(reason, network=False):
+        result["reason"] = reason
+        result["network_failed"] = network
         return result
-    if fetch["code"] >= 400 or fetch["code"] == 0:
-        result["network_failed"] = True
-        result["reason"] = f"HTTP {fetch['code']}"
-        return result
-    if not fetch["body"].strip():
-        result["network_failed"] = True
-        result["reason"] = "Body rỗng sau giải nén"
-        return result
-    if not fetch["body"].lstrip("\ufeff").strip().startswith("#EXTM3U"):
-        result["reason"] = "Không phải playlist #EXTM3U"
-        return result
+
+    # 1. Blocklist theo tên miền (dựa trên URL gốc, bỏ đuôi pipe; trừ kênh ghim)
+    if not pinned and matches_any_domain(base_url, BLOCK_DOMAINS):
+        return die("Blocklist domain")
+
+    # 2. Tải lớp 1 (dùng UA/Referer lấy từ nguồn nếu có)
+    fetch = do_fetch(base_url)
+    ok_net = fetch["ok_net"]
+    code = fetch["code"]
+    body = fetch["body"]
+    body_empty = not body.strip()
+    http_error = ok_net and code >= 400
+
+    if not ok_net or http_error or code == 0 or body_empty:
+        if is_fatal_fetch(fetch):
+            if code in (404, 410):
+                return die(f"HTTP {code}", network=True)
+            return die(curl_error_reason(fetch) or "Lỗi DNS", network=True)
+        reason = (
+            f"HTTP {code}" if http_error
+            else "Body rỗng sau giải nén" if (body_empty and ok_net and code not in (0,))
+            else curl_error_reason(fetch) or "Lỗi mạng"
+        )
+        if soft_pass:
+            return soft_keep(reason)
+        return die(reason, network=True)
+
+    if not body.lstrip("\ufeff").strip().startswith("#EXTM3U"):
+        return die("Không phải playlist #EXTM3U")
 
     effective = fetch["effective_url"]
     if not pinned and matches_any_domain(effective, BLOCK_DOMAINS):
-        result["reason"] = "Blocklist domain (sau redirect)"
-        return result
+        return die("Blocklist domain (sau redirect)")
 
-    body = fetch["body"]
     is_master = "#EXT-X-STREAM-INF:" in body.upper()
 
     if not is_master:
         ok, reason, flags = inspect_media_playlist(fetch)
         if not ok:
-            result["reason"] = reason
-            return result
+            return die(reason)
         result["ok"] = True
         result["flags"] = flags
-        result["final_url"] = url if has_dynamic_token(effective) else effective
-        result["score"] = score_channel(result["final_url"], flags, pinned)
+        target_base = base_url if has_dynamic_token(effective) else effective
+        result["final_url"] = target_base + pipe_suffix
+        result["score"] = score_channel(target_base, flags, pinned)
         return result
 
     # ── Master playlist: chọn variant rồi quét lớp 2 ──────────────────────
     variants = parse_master_variants(body)
     usable = [v for v in variants if not variant_looks_bad(v)]
     if not usable:
-        result["reason"] = "Codec không hỗ trợ" if variants else "Master playlist rỗng"
-        return result
+        return die("Codec không hỗ trợ" if variants else "Master playlist rỗng")
 
     usable.sort(key=variant_priority)
     candidates = usable[:MAX_VARIANTS_PROBE]
 
     fallback_non_ts = None
+    soft_reason = ""
     last_reason = "Variant không phát được"
     for variant in candidates:
         variant_url = urljoin(effective, variant["uri"])
-        child = curl_fetch(variant_url, timeout=CHANNEL_TIMEOUT)
-        if not child["ok_net"]:
+        child = do_fetch(variant_url)
+        c_ok = child["ok_net"]
+        c_code = child["code"]
+        c_empty = not child["body"].strip()
+
+        if not c_ok or c_code >= 400 or c_code == 0 or c_empty:
+            if is_fatal_fetch(child):
+                last_reason = (
+                    f"HTTP {c_code} (variant)" if c_code
+                    else curl_error_reason(child) or "Lỗi DNS variant"
+                )
+                continue
+            if soft_pass:
+                soft_reason = (
+                    f"HTTP {c_code} (variant)" if (c_ok and c_code >= 400)
+                    else curl_error_reason(child) or "Lỗi mạng variant"
+                )
+                continue
             result["network_failed"] = True
-            last_reason = curl_error_reason(child) or "Lỗi mạng variant"
+            last_reason = (
+                f"HTTP {c_code} (variant)" if (c_ok and c_code >= 400)
+                else curl_error_reason(child) or "Lỗi mạng variant"
+            )
             continue
-        if child["code"] >= 400 or child["code"] == 0:
-            result["network_failed"] = True
-            last_reason = f"HTTP {child['code']} (variant)"
-            continue
-        if not child["body"].strip():
-            result["network_failed"] = True
-            last_reason = "Body variant rỗng"
-            continue
+
         if not child["body"].lstrip("\ufeff").strip().startswith("#EXTM3U"):
             last_reason = "Variant không phải #EXTM3U"
             continue
@@ -1007,13 +1119,13 @@ def check_channel(channel):
             last_reason = "Blocklist domain (variant)"
             continue
 
-        target = url if has_dynamic_token(child_effective) else child_effective
+        target_base = base_url if has_dynamic_token(child_effective) else child_effective
         flags["height"] = variant["height"]
         candidate = {
             "ok": True,
-            "final_url": target,
+            "final_url": target_base + pipe_suffix,
             "flags": flags,
-            "score": score_channel(target, flags, pinned),
+            "score": score_channel(target_base, flags, pinned),
         }
 
         if flags.get("ts"):
@@ -1025,9 +1137,9 @@ def check_channel(channel):
     if fallback_non_ts is not None:
         result.update(fallback_non_ts)
         return result
-
-    result["reason"] = last_reason
-    return result
+    if soft_reason and soft_pass:
+        return soft_keep(soft_reason)
+    return die(last_reason)
 
 
 def score_channel(url, flags, pinned):
@@ -1084,20 +1196,51 @@ def normalize_name(name):
     return base or "Kênh không tên"
 
 
-def group_rank(group):
-    low = (group or "").lower()
-    for needle, rank in GROUP_ORDER_KEYS:
-        if needle in low:
-            return rank
-    return 4
+def classify_group(name, group=""):
+    """
+    Chuẩn hoá group-title về 1 trong 10 nhóm cố định (không emoji).
+    So khớp trên tên kênh + nhóm gốc, đã bỏ dấu, theo thứ tự ưu tiên.
+    """
+    text = strip_diacritics(f"{group} {name}").lower()
+    for canonical, pattern in GROUP_CATEGORIES:
+        if re.search(pattern, text):
+            return canonical
+    return GROUP_FALLBACK
+
+
+BACKUP_NAME_RE = re.compile(r"\s*\(\d+\)$")
+
+
+def natural_key(text):
+    """
+    Natural sort: 'VTV1' < 'VTV2' < 'VTV9' < 'VTV10'.
+    Tách chạy chữ số thành số nguyên để so sánh, chữ thường.
+    """
+    parts = re.split(r"(\d+)", (text or "").lower())
+    return tuple(
+        (1, int(part), "") if part.isdigit() else (0, 0, part)
+        for part in parts
+        if part != ""
+    )
 
 
 def sort_channels(channels):
-    """VTV -> HTV -> Thiết yếu -> Địa phương -> còn lại; trong nhóm theo tên rồi điểm."""
-    return sorted(
-        channels,
-        key=lambda c: (group_rank(c["group"]), normalize_name(c["name"]).lower(), -c["score"]),
-    )
+    """
+    Sắp xếp theo 10 nhóm chuẩn hoá; trong nhóm: natural sort theo tên kênh,
+    các luồng dự phòng "(2)" của cùng một kênh đứng ngay sau luồng chính.
+    """
+    def sort_key(channel):
+        norm = normalize_name(channel["name"])
+        base = BACKUP_NAME_RE.sub("", norm).strip() or norm
+        return (
+            GROUP_RANKS.get(channel["group"], GROUP_RANKS[GROUP_FALLBACK]),
+            natural_key(base),
+            1 if norm != base else 0,      # dự phòng sau luồng chính
+            -channel["score"],
+            natural_key(channel["name"]),
+        )
+
+    return sorted(channels, key=sort_key)
 
 
 def dedupe_by_url(channels):
@@ -1320,7 +1463,7 @@ def main():
     reasons = Counter()
     per_source_pass = Counter()
     per_source_fail = Counter()
-    pinned_kept = []
+    soft_passed = []
 
     def record(channel, ok, reason):
         sources = channel.get("_sources") or set()
@@ -1336,6 +1479,7 @@ def main():
         futures = {pool.submit(check_channel, {
             "url": ch["url"],
             "name": ch["name"],
+            "group": ch.get("group", ""),
             "pinned": ch["_pinned"],
         }): ch for ch in candidates}
 
@@ -1352,29 +1496,27 @@ def main():
                 channel["url"] = outcome["final_url"]
                 channel["score"] = outcome["score"]
                 channel["_flags"] = outcome["flags"]
+                if outcome.get("soft_pass"):
+                    channel["_soft_pass"] = outcome.get("soft_reason", "")
+                    soft_passed.append((channel["name"], outcome.get("soft_reason", "")))
                 passed.append(channel)
-                record(channel, True, "")
-                continue
-
-            # Kênh ghim: lỗi do hạ tầng/GEO (timeout, SSL, HTTP lỗi) thì vẫn giữ
-            if channel["_pinned"] and outcome["network_failed"]:
-                channel["score"] = score_channel(channel["url"], {}, True)
-                channel["_flags"] = {}
-                passed.append(channel)
-                pinned_kept.append((channel["name"], outcome["reason"]))
                 record(channel, True, "")
                 continue
 
             record(channel, False, outcome["reason"])
 
-    if pinned_kept:
-        log("  ! Kênh ghim giữ lại dù máy chủ không phản hồi từ IP hiện tại:")
-        for name, reason in pinned_kept:
+    if soft_passed:
+        log(f"  ! {len(soft_passed)} kênh VN thiết yếu được giữ lại nhờ soft-pass "
+            f"(không xác minh được từ IP hiện tại — có thể do geo-block):")
+        for name, reason in soft_passed:
             log(f"      - {name}: {reason}")
 
     log(f"  · {len(passed)} kênh đạt chuẩn Android 4.4.4 / {len(candidates)} kênh thử")
 
     # ── Chấm điểm lại theo độ phân giải, khử trùng, sắp xếp ───────────────
+    # Chuẩn hoá group-title về 10 nhóm cố định trước khi sắp xếp
+    for channel in passed:
+        channel["group"] = classify_group(channel["name"], channel.get("group", ""))
     # Kênh ghim hoà điểm được ưu tiên giữ suất, nên gộp chung trước khi giới hạn
     deduped = dedupe_by_url(passed)
     # Bảng tổng hợp: mọi kênh còn sống sau khử trùng, KHÔNG giới hạn 2 luồng/kênh
@@ -1477,10 +1619,10 @@ def main():
     summary_parts.append(f"- `{OUTPUT_ALL}`: **{len(aggregate_channels)}** kênh (tất cả kênh sống, khử trùng)")
     summary_parts.append(f"- `{OUTPUT_MAIN}`: **{len(final_channels)}** kênh (HTTP {http_main} / HTTPS {https_main})")
     summary_parts.append(f"- `{OUTPUT_HTTP}`: **{len(http_only)}** kênh")
-    if pinned_kept:
+    if soft_passed:
         summary_parts.append(
-            "- Kênh ghim giữ lại dù không phản hồi từ IP hiện tại: "
-            + ", ".join(f"{n} ({r})" for n, r in pinned_kept)
+            f"- Kênh VN thiết yếu giữ lại nhờ soft-pass (không xác minh được từ IP hiện tại): "
+            + ", ".join(f"{n} ({r})" for n, r in soft_passed)
         )
     write_step_summary("\n".join(summary_parts) + "\n")
 
