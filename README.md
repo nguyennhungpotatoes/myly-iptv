@@ -1,6 +1,6 @@
 # MyLy IPTV
 
-Hệ thống tự động tổng hợp, lọc trùng và kiểm tra độ ổn định danh sách phát IPTV do **Phùng Đức Thanh Hải (Hai Phung)** duy trì, ưu tiên khả năng vận hành thực tế trên các thiết bị cũ — đặc biệt là **Android 4.4.4 KitKat (API 19)** như **Asanzo 32E800**.
+Hệ thống tự động tổng hợp, lọc trùng và kiểm tra độ ổn định danh sách phát IPTV do MyLy TV duy trì, ưu tiên khả năng vận hành thực tế trên các thiết bị cũ — đặc biệt là **Android 4.4.4 KitKat (API 19)** như **Asanzo 32E800, các sản phẩm TV Android đồ cổ**.
 
 ## Thông tin dự án
 
