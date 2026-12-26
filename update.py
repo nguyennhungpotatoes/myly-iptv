@@ -94,7 +94,7 @@ SOURCE_TIMEOUT = 12          # giây, mỗi nguồn
 CHANNEL_TIMEOUT = 8          # giây, mỗi kênh ở tầng 2
 CONNECT_TIMEOUT = 5          # giây
 MAX_WORKERS = 12             # luồng kiểm tra kênh
-MAX_STREAMS_PER_NAME = 2     # tối đa 2 luồng/kênh (1 chính + 1 dự phòng)
+MAX_STREAMS_PER_NAME = 3     # tối đa 3 luồng live/kênh chuẩn hoá (1 chính + 2 dự phòng)
 MAX_VARIANTS_PROBE = 2       # số variant master playlist đem đi kiểm tra lớp 2
 MAX_BITRATE_OK = 3_500_000   # 3.5 Mbps
 
@@ -144,25 +144,74 @@ DRM_PATTERNS = [
 ]
 
 # Nhóm chuẩn hoá (KHÔNG dùng emoji — KitKat thiếu font emoji sẽ ra ô vuông).
-# Thứ tự = thứ tự sắp xếp nhóm trong playlist.
+# Tên nhóm là tiếng Việt có dấu, KHÔNG số thứ tự; thứ tự hiển thị do GROUP_RANKS quyết định.
 # So khớp trên text đã bỏ dấu (strip_diacritics) + lowercase, nên pattern chỉ cần ASCII.
 GROUP_CATEGORIES = [
-    ("01. VTV",                  r"\bvtv(?:\s*(?:[1-9]|can\s*tho))?\b"),
-    ("02. Kenh thiet yeu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
-    ("03. Dia phuong",           r"\b(?:dia phuong|local|thvl|hanoic|ptth|truyen hinh .*?(?:tinh|thanh pho))\b"),
-    ("04. HTV & VTC",            r"\b(?:htv|vtc)\s*\d*\b"),
-    ("05. Phim & Giai tri",      r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
-    ("06. The thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
-    ("07. Thieu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
-    ("08. Kham pha & Tai lieu",  r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
-    ("09. Am nhac",              r"\b(?:am nhac|nhac|music|mtv)\b"),
-    ("10. Tin tuc & Quoc te",    r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
+    ("VTV",                  r"\bvtv\s*(?:[1-9](?:\s*(?:tay nam bo|tay nguyen))?|can\s*tho)\b"),
+    ("Kênh Thiết yếu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
+    ("Địa phương",           r"\b(?:dia phuong|local|thvl|ptth|thp|drt|thtpct|ntv|ttv|btv|dnrtv|qtv|nbtv)\b"),
+    ("HTV & VTC",            r"\b(?:htv|vtc)\b"),
+    ("Phim & Giải trí",      r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
+    ("Thể thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
+    ("Thiếu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
+    ("Khám phá & Tài liệu",  r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
+    ("Âm nhạc",              r"\b(?:am nhac|nhac|music|mtv)\b"),
+    ("Tin tức & Quốc tế",    r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
 ]
-GROUP_FALLBACK = "11. Kenh khac"
-GROUP_BACKUP = "12. Kenh du phong"
+GROUP_FALLBACK = "Kênh khác"
+GROUP_BACKUP = "Kênh Dự phòng"
 GROUP_RANKS = {name: rank for rank, (name, _pattern) in enumerate(GROUP_CATEGORIES)}
 GROUP_RANKS[GROUP_FALLBACK] = len(GROUP_CATEGORIES)
 GROUP_RANKS[GROUP_BACKUP] = len(GROUP_CATEGORIES) + 1
+
+# Mã đài địa phương VN cần ranh giới từ (\b) — tránh nhầm chuỗi con như
+# "TH", "NA", "LA", "HT", "BT" nằm giữa từ của kênh nước ngoài.
+LOCAL_STATION_CODES = (
+    "THVL", "THP", "DRT", "THTPCT", "NTV", "TTV", "BTV", "DNRTV", "QTV",
+    "NBTV", "HANOITV", "PTTH",
+)
+
+# Tỉnh/thành phố cho nhóm Địa phương (so khớp đã bỏ dấu + \b).
+LOCAL_PROVINCES = (
+    "ha noi", "hai phong", "da nang", "can tho", "nghe an", "thanh hoa",
+    "binh duong", "dong nai", "quang ninh", "ninh binh", "vinh long",
+    "an giang", "bac lieu", "bac kan", "bac giang", "bac ninh", "ben tre",
+    "binh dinh", "binh phuoc", "binh thuan", "ca mau", "can tho", "cao bang",
+    "dien bien", "dong thap", "gia lai", "ha giang", "ha tinh", "hai duong",
+    "hau giang", "hoa binh", "hung yen", "khanh hoa", "kien giang",
+    "kon tum", "lai chau", "lam dong", "lang son", "lao cai", "long an",
+    "nam dinh", "nghe an", "ninh thuan", "phu tho", "phu yen", "quang binh",
+    "quang nam", "quang ngai", "quang tri", "soc trang", "son la", "tay ninh",
+    "thai binh", "thai nguyen", "thua thien hue", "tien giang", "tra vinh",
+    "tuyen quang", "vinh long", "yen bai", "ho chi minh", "ha noi",
+)
+LOCAL_PROVINCE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(p) for p in LOCAL_PROVINCES) + r")\b"
+)
+LOCAL_STATION_RE = re.compile(
+    r"\b(?:" + "|".join(LOCAL_STATION_CODES) + r")\b",
+    re.IGNORECASE,
+)
+
+# Sắp xếp trong nhóm Kênh Thiết yếu: QPVN/ANTV/Quốc hội -> HN/HTV -> SCTV -> địa phương lớn
+ESSENTIAL_ORDER_RE = [
+    (re.compile(r"\b(?:qpvn|antv|nhan dan|vnews|ttxvn|quoc hoi)\b"), 0),
+    (re.compile(r"\b(?:hanoitv|htv)\s*\d*\b"), 1),
+    (re.compile(r"\bsctv\s*\d*\b"), 2),
+    (re.compile(LOCAL_STATION_RE.pattern, re.IGNORECASE), 3),
+]
+
+# Kênh VN: bắt buộc khớp một trong các mã đài quen thuộc với ranh giới từ,
+# không dùng chuỗi con chung chung (tránh bắt nhầm kênh nước ngoài).
+VN_CHANNEL_RE = re.compile(
+    r"(?<![a-z0-9])(?:vtv|htv|vtc|sctv|qpvn|quoc hoi|nhan dan|vnews|ttxvn|antv|"
+    + "|".join(LOCAL_STATION_CODES) + r")(?![a-z0-9])",
+    re.IGNORECASE,
+)
+VN_SOFT_PASS_RE = re.compile(
+    r"(?<![a-z0-9])(?:vtv|htv|vtc|antv|qpvn|quoc\s*hoi|thvl|sctv)",
+    re.IGNORECASE,
+)
 
 # Lọc tuyệt đối nội dung người lớn ở ngay bước parse, trước mọi probe/output.
 ADULT_CONTENT_RE = re.compile(
@@ -1243,8 +1292,9 @@ def clean_field(value, max_len=160):
 
 
 def normalize_name(name):
-    """Tên kênh chuẩn hoá để so trùng: bỏ hậu tố HD/FHD/SD/4K, gộp khoảng trắng."""
-    base = clean_field(name)
+    """Tên kênh chuẩn hoá: bỏ hậu tố chất lượng và Backup/Server."""
+    base = clean_channel_name(clean_field(name))
+    base = re.sub(r"\s*\((?:backup\s*\d+|server\s*\d+)\)$", "", base, flags=re.IGNORECASE)
     previous = None
     while previous != base:
         previous = base
@@ -1253,10 +1303,82 @@ def normalize_name(name):
     return base or "Kênh không tên"
 
 
-def classify_group(name, group=""):
-    """Chuẩn hoá group-title về một trong 12 nhóm cố định."""
-    text = strip_diacritics(f"{group} {name}").lower()
-    for canonical, pattern in GROUP_CATEGORIES:
+def normalize_channel_key_compatible(name):
+    """Khóa so trùng bảo toàn số kênh và biến thể vùng miền."""
+    normalized = strip_diacritics(normalize_name(name)).lower()
+    normalized = re.sub(r"\b(?:hd|fhd|full hd|sd|\d{3,4}p)\b", " ", normalized)
+    normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def same_channel_identity(left_name, right_name):
+    """Không gộp hai kênh khác số hoặc vùng miền."""
+    return normalize_channel_key_compatible(left_name) == normalize_channel_key_compatible(right_name)
+
+
+def is_local_vietnamese_channel(name, group="", tvg_id="", url=""):
+    """Nhận diện kênh VN/địa phương theo mã hoặc tên tỉnh có ranh giới từ."""
+    text = strip_diacritics(f"{name} {group} {tvg_id} {url}").lower()
+    if LOCAL_STATION_RE.search(text):
+        return True
+    if LOCAL_PROVINCE_RE.search(text) and re.search(
+        r"\b(?:dai|truyen hinh|phat thanh|ptth|television|tv|radio|h[12])\b", text
+    ):
+        return True
+    if re.search(r"\b(?:h1|h2)\b", text) and re.search(r"\b(?:ha noi|hanoi|hanoitv)\b", text):
+        return True
+    return False
+
+
+def is_vietnamese_channel(channel):
+    """Ưu tiên kênh Việt trong cùng nhóm, không dùng substring mã ngắn."""
+    text = strip_diacritics(" ".join(str(channel.get(k, "")) for k in ("name", "group", "tvg_id"))).lower()
+    if VN_CHANNEL_RE.search(text):
+        return True
+    return is_local_vietnamese_channel(channel.get("name", ""), channel.get("group", ""), channel.get("tvg_id", ""))
+
+
+def essential_subrank(channel):
+    """Thứ tự bắt buộc trong Kênh Thiết yếu: quốc gia, HN/HTV, SCTV, tỉnh lớn."""
+    text = strip_diacritics(" ".join(str(channel.get(k, "")) for k in ("name", "group", "tvg_id"))).lower()
+    for pattern, rank in ESSENTIAL_ORDER_RE:
+        if pattern.search(text):
+            return rank
+    return 4
+
+
+def classify_group(name, group="", tvg_id="", url=""):
+    """Phân nhóm bằng mã/tên có ranh giới rõ; Kênh Thiết yếu chỉ chứa kênh VN."""
+    text = strip_diacritics(f"{group} {name} {tvg_id} {url}").lower()
+
+    # VTV chỉ là VTV1–VTV9, VTV Cần Thơ hoặc hai phiên bản VTV5 vùng miền.
+    if re.search(r"\bvtv\s*(?:[1-9](?:\s*(?:tay nam bo|tay nguyen))?|can tho)\b", text):
+        return "VTV"
+
+    national = re.search(r"\b(?:qpvn|antv|nhan dan|vnews|ttxvn|quoc hoi)\b", text)
+    hanoi_htv = re.search(r"\b(?:hanoitv|hanoi\s*[12]|htv\s*\d*)\b", text) or (
+        re.search(r"\bh[12]\b", text) and re.search(r"\bha\s*noi\b", text)
+    )
+    sctv = re.search(r"\bsctv\s*\d*\b", text)
+    local_station = bool(LOCAL_STATION_RE.search(text))
+    province = bool(LOCAL_PROVINCE_RE.search(text))
+    local_broadcast_context = bool(re.search(
+        r"\b(?:dai|truyen hinh|phat thanh|ptth|television|tv|radio|h[12])\b", text
+    ))
+    major_local = local_station or (province and local_broadcast_context)
+    thvl_station = re.search(r"\bthvl\s*[1-4]\b", text)
+    if national or hanoi_htv or sctv or major_local or thvl_station:
+        # Chỉ cho vào Kênh Thiết yếu nếu có tín hiệu VN đủ cụ thể.
+        return "Kênh Thiết yếu"
+
+    if re.search(r"\b(?:vtc\s*\d*|vtc)\b", text):
+        return "HTV & VTC"
+
+    # Local còn lại: tên tỉnh/đài đầy đủ, không nhận mã ngắn như TH/NA/LA/BT.
+    if re.search(r"\b(?:dia phuong|dia dai|dai dia phuong)\b", text) or local_station or (province and local_broadcast_context):
+        return "Địa phương"
+
+    for canonical, pattern in GROUP_CATEGORIES[4:]:
         if re.search(pattern, text):
             return canonical
     return GROUP_FALLBACK
@@ -1278,37 +1400,67 @@ def channel_resolution(channel):
 
 def channel_quality_key(channel):
     """Xếp hạng chính: live thật, HTTP, độ phân giải, tốc độ, ít header."""
-    flags = channel.get("_flags") or {}
-    live = 0 if channel.get("_soft_pass") else 1
-    protocol = 1 if channel.get("url", "").lower().startswith("http://") else 0
     resolution = channel_resolution(channel)
     response_ms = channel.get("_response_ms")
     speed = -(response_ms if isinstance(response_ms, (int, float)) else 10**9)
-    base_url, _suffix, options = split_pipe_options(channel.get("url", ""))
-    header_complexity = -len(options)
-    return (live, protocol, resolution, speed, header_complexity, channel.get("score", 0))
+    _base, _suffix, options = split_pipe_options(channel.get("url", ""))
+    return (
+        0 if channel.get("_soft_pass") else 1,
+        1 if channel.get("url", "").lower().startswith("http://") else 0,
+        resolution,
+        speed,
+        -len(options),
+        channel.get("score", 0),
+    )
 
 
 def split_primary_and_backups(channels):
-    """Giữ luồng tốt nhất mỗi tên ở nhóm chính; các luồng còn lại vào dự phòng."""
-    grouped = defaultdict(list)
+    """Chia tối đa 3 URL sống theo identity an toàn; không nhập nhầm số/vùng."""
+    groups = []
     for channel in channels:
-        grouped[normalize_name(channel["name"])].append(channel)
+        name = channel.get("name", "")
+        matched = None
+        for bucket in groups:
+            if same_channel_identity(name, bucket["identity_name"]):
+                matched = bucket
+                break
+        if matched is None:
+            matched = {"identity_name": name, "items": []}
+            groups.append(matched)
+        matched["items"].append(channel)
 
     primary = []
     backups = []
-    for _name, items in grouped.items():
-        items.sort(key=channel_quality_key, reverse=True)
-        primary.append(items[0])
-        for backup in items[1:]:
-            item = dict(backup)
+    for bucket in groups:
+        items = sorted(bucket["items"], key=channel_quality_key, reverse=True)
+        # URL chỉ dedup theo URL nguyên văn; chỉ URL đã xác minh live được đưa vào danh sách.
+        unique_live = []
+        seen_urls = set()
+        for item in items:
+            if not item.get("verified_live") or item.get("_soft_pass"):
+                continue
+            url = item.get("url", "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            unique_live.append(item)
+        if not unique_live:
+            # all.m3u còn có thể chứa soft-pass, nhưng không gọi soft-pass là backup live.
+            soft_items = [i for i in items if i.get("_soft_pass")]
+            if soft_items:
+                primary.append(soft_items[0])
+            continue
+
+        primary.append(unique_live[0])
+        for backup_index, original in enumerate(unique_live[1:MAX_STREAMS_PER_NAME], start=1):
+            item = dict(original)
             item["group"] = GROUP_BACKUP
-            item["name"] = f"{clean_field(item['name'])} (2)"
+            item["name"] = f"{clean_field(item['name'])} (Backup {backup_index})"
             backups.append(item)
     return primary, backups
 
 
-BACKUP_NAME_RE = re.compile(r"\s*\(\d+\)$")
+BACKUP_NAME_RE = re.compile(r"\s*\((?:backup\s*\d+|server\s*\d+)\)$", re.IGNORECASE)
 
 
 def natural_key(text):
@@ -1328,12 +1480,17 @@ def sort_channels(channels):
     """Sắp xếp 12 nhóm cố định; nhóm dự phòng luôn ở cuối."""
     def sort_key(channel):
         norm = normalize_name(channel["name"])
-        base = BACKUP_NAME_RE.sub("", norm).strip() or norm
+        channel_name = channel.get("name", "")
+        vietnamese_rank = 0 if is_vietnamese_channel(channel) else 1
+        group = channel.get("group", "")
+        essential_rank = essential_subrank(channel) if group == "Kênh Thiết yếu" else 0
         return (
-            GROUP_RANKS.get(channel["group"], GROUP_RANKS[GROUP_FALLBACK]),
-            natural_key(base),
+            GROUP_RANKS.get(group, GROUP_RANKS[GROUP_FALLBACK]),
+            essential_rank,
+            vietnamese_rank,
+            natural_key(norm),
+            natural_key(channel_name),
             -channel.get("score", 0),
-            natural_key(channel["name"]),
         )
 
     return sorted(channels, key=sort_key)
@@ -1601,11 +1758,14 @@ def main():
         if is_adult_content(channel.get("group"), channel.get("name"), channel.get("url")):
             channel["_adult_filtered"] = True
             continue
-        channel["group"] = classify_group(channel["name"], channel.get("group", ""))
+        channel["group"] = classify_group(
+            channel["name"], channel.get("group", ""), channel.get("tvg_id", ""), channel.get("url", "")
+        )
 
     passed = [c for c in passed if not c.get("_adult_filtered")]
     deduped = dedupe_by_url(passed)
     primary, backups = split_primary_and_backups(deduped)
+    # Ưu tiên kênh Việt trước kênh nước ngoài trong mỗi nhóm; Thiết yếu theo nhóm ưu tiên riêng.
     aggregate_channels = sort_channels(primary + backups)
 
     all_channels = [c for c in aggregate_channels if c.get("verified_live") or c.get("_soft_pass")]
