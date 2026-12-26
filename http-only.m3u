@@ -94,7 +94,7 @@ http://42.117.13.32:4022/udp/225.1.2.82:30120
 #EXTINF:-1 group-title="VTV & Thiet yeu",VTVCab21 - SaoTV Bibi+ HD (2)
 http://42.117.13.32:4022/udp/225.1.2.103:30120
 #EXTINF:-1 tvg-id="1392" tvg-logo="https://i.imgur.com/kcdg08U.png" group-title="VTV & Thiet yeu",КТК
-http://wz-kt.ktk.kz/ktklive/live.lq/playlist.m3u8
+http://wz-kt.ktk.kz/ktklive/live.lq/chunklist_w243383460.m3u8
 #EXTINF:-1 tvg-id="4" tvg-logo="https://i.imgur.com/DtQX5P2.png" group-title="VTV & Thiet yeu",НТВ
 http://cdn.ntv.ru/ntv-spb/tracks-v1a1/playlist.m3u8
 #EXTINF:-1 tvg-id="4830" tvg-logo="https://i.imgur.com/hV4VIs2.png" group-title="VTV & Thiet yeu",Первый канал Азия
@@ -115,8 +115,8 @@ http://42.117.13.32:4022/udp/225.1.1.193:30120
 http://42.117.13.32:4022/udp/225.1.1.178:30120
 #EXTINF:-1 group-title="HTV & VTC",HTV4 (2)
 http://42.117.13.32:4022/udp/225.1.1.177:30120
-#EXTINF:-1 group-title="HTV & VTC",HTV7 HD (2)
-http://42.117.13.32:4022/udp/225.1.1.191:30120
+#EXTINF:-1 group-title="HTV & VTC",HTV7 (2)
+http://42.117.13.32:4022/udp/225.1.1.176:30120
 #EXTINF:-1 group-title="HTV & VTC",HTV Thể Thao
 http://42.117.13.32:4022/udp/225.1.1.165:30120
 #EXTINF:-1 group-title="HTV & VTC",HTVC Du Lịch và Cuộc Sống
@@ -130,13 +130,15 @@ http://42.117.13.32:4022/udp/225.1.1.170:30120
 #EXTINF:-1 group-title="HTV & VTC",HTVC Phim - Paramount Channel
 http://42.117.13.32:4022/udp/225.1.1.173:30120
 #EXTINF:-1 group-title="HTV & VTC",HTVC Phim - Paramount Channel HD (2)
-http://42.117.13.32:4022/udp/225.1.1.184:30120
+http://42.117.13.32:4022/udp/225.1.1.183:30120
 #EXTINF:-1 group-title="HTV & VTC",HTVC Phụ Nữ
 http://42.117.13.32:4022/udp/225.1.1.171:30120
 #EXTINF:-1 group-title="HTV & VTC",HTVC Shopping - VGS Shop
 http://42.117.13.32:4022/udp/225.1.1.172:30120
-#EXTINF:-1 group-title="HTV & VTC",HTVC Thuần Việt (2)
+#EXTINF:-1 group-title="HTV & VTC",HTVC Thuần Việt
 http://42.117.13.32:4022/udp/225.1.1.174:30120
+#EXTINF:-1 group-title="HTV & VTC",HTVC Thuần Việt HD (2)
+http://42.117.13.32:4022/udp/225.1.1.185:30120
 #EXTINF:-1 group-title="HTV & VTC",Kids &amp; Family TV - VTC11
 http://42.117.13.32:4022/udp/225.1.2.193:30120
 #EXTINF:-1 group-title="HTV & VTC",Let&#039;s Việt - VTC9
@@ -149,10 +151,10 @@ http://42.117.13.32:4022/udp/225.1.2.197:30120
 http://42.117.13.32:4022/udp/225.1.2.199:30120
 #EXTINF:-1 group-title="HTV & VTC",View TV - VTC8
 http://42.117.13.32:4022/udp/225.1.2.196:30120
-#EXTINF:-1 group-title="HTV & VTC",VTC1 HD
-http://42.117.13.32:4022/udp/225.1.2.254:30120
-#EXTINF:-1 group-title="HTV & VTC",VTC1 (2)
+#EXTINF:-1 group-title="HTV & VTC",VTC1
 http://42.117.13.32:4022/udp/225.1.2.203:30120
+#EXTINF:-1 group-title="HTV & VTC",VTC1 HD (2)
+http://42.117.13.32:4022/udp/225.1.2.254:30120
 #EXTINF:-1 group-title="HTV & VTC",VTC2 - #Kênh2
 http://42.117.13.32:4022/udp/225.1.2.202:30120
 #EXTINF:-1 group-title="HTV & VTC",VTC3 HD
@@ -209,8 +211,6 @@ http://v4.proofix.ru/7tv-live/tracks-v1a1/mono.m3u8
 http://live-11cinema.cdnvideo.net/11cinemanet/11cinemanet/tracks-v1a1/mono.ts.m3u8?hls_proxy_host=19a8eea6df4c155292307c7060ae0012
 #EXTINF:-1 tvg-id="2800" tvg-logo="https://i.imgur.com/7xmaoL0.png" group-title="The thao",Insight TV HD
 http://insighttv-samsung-canada.amagi.tv/480p/index.m3u8
-#EXTINF:-1 tvg-id="2060" tvg-logo="https://i.imgur.com/kFdooR4.png" group-title="The thao",Матч!
-http://tv.tuva.ru/machtv/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-logo="https://i.imgur.com/2o5T0gi.png" group-title="Thieu nhi",Balapan
 http://live-3.otcnet.ru/Balapan/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="cartoonhd" tvg-logo="https://i.imgur.com/6oXQdBZ.png" group-title="Thieu nhi",CARTOON NETWORK HD
@@ -231,8 +231,6 @@ http://cdn4.skygo.mn/live/disk1/CGTN_Doc/HLSv3-FTA/CGTN_Doc-avc1_2000000=8-mp4a_
 http://cdn4.skygo.mn/live/disk1/SoutheastAsia/HLSv3-FTA/SoutheastAsia-avc1_2089200=116-mp4a_256000_eng=117.m3u8
 #EXTINF:-1 tvg-logo="https://i.postimg.cc/90Lt4Zfp/Discovery-science.png" group-title="Kham pha & Tai lieu",DISCOVERY SCIENCE HD
 http://cdn4.skygo.mn/live/disk1/ScienceSoutheast/HLSv3-FTA/ScienceSoutheast-avc1_2089200=132-mp4a_256000_eng=131.m3u8
-#EXTINF:-1 tvg-id="gialai" tvg-logo="https://raw.githubusercontent.com/vuminhthanh12/vuminhthanh12/refs/heads/main/GTVGIALAI.png" group-title="Dia phuong",GTV - Báo và PTTH Gia Lai
-http://27.67.80.68:18080//259_0.m3u8?AdaptiveType=HLS&SessionID=c2e1e44d-22de-4c70-b383-c0229f06afbc&MinBw=0&MaxBw=4500000
 #EXTINF:-1 tvg-id="vinhlongaudio" tvg-logo="https://i.imgur.com/lSzxw0C.png" group-title="Dia phuong",THVL Audio - PT. VĨNH LONG
 http://sohoa.truyenthanhthongminh.vn/tinhtravinh
 #EXTINF:-1 tvg-id="503" tvg-logo="https://i.imgur.com/tXABQDE.png" group-title="Am nhac",Fon Music
@@ -282,7 +280,7 @@ http://74.91.26.218:82/live/cctv2hd.m3u8
 #EXTINF:-1 tvg-logo="https://static.wikia.nocookie.net/logos/images/f/f2/CCTV3.png/revision/latest/scale-to-width-down/680?cb=20230514030148&path-prefix=vi" group-title="Kenh khac",CCTV3
 http://74.91.26.218:82/live/cctv3hd.m3u8
 #EXTINF:-1 tvg-logo="https://static.wikia.nocookie.net/logos/images/d/da/CCTV4.png/revision/latest?cb=20230520135601&path-prefix=vi" group-title="Kenh khac",CCTV4
-http://74.91.26.218:82/live/cctv4hd.m3u8
+http://204.12.234.154:88/applive/mkt.m3u8?u=52.155.60.184&t=1798252230&k=fde9d81fce7ca4b1b9f2b30405342251&a=zjstream2
 #EXTINF:-1 tvg-logo="https://static.wikia.nocookie.net/logos/images/d/d9/CCTV6.png/revision/latest?cb=20230816063202&path-prefix=vi" group-title="Kenh khac",CCTV6
 http://74.91.26.218:82/live/cctv6hd.m3u8
 #EXTINF:-1 tvg-logo="https://static.wikia.nocookie.net/logos/images/a/a6/CCTV7_tr%C6%B0%E1%BB%9Bc_2019.png/revision/latest/scale-to-width-down/1547?cb=20230104111736&path-prefix=vi" group-title="Kenh khac",CCTV7
@@ -310,7 +308,7 @@ http://74.91.26.218:82/live/cctv17hd.m3u8
 #EXTINF:-1 tvg-logo="https://i.postimg.cc/HxR8FzjK/CGTN-Radio-logo.png" group-title="Kenh khac",CGTN Radio
 http://sk.cri.cn/am846.m3u8
 #EXTINF:-1 tvg-logo="https://static.wikia.nocookie.net/logos/images/3/3f/CJB.jpg/revision/latest?cb=20200224093248&path-prefix=ko" group-title="Kenh khac",CJB SBS
-http://1.222.207.80:1935/live/cjbtv/chunklist_w7730572.m3u8
+http://1.222.207.80:1935/live/cjbtv/playlist.m3u8
 #EXTINF:-1 tvg-id="camauradio" tvg-logo="http://118.69.199.136/wp-content/uploads/2014/01/radio_online.jpg" group-title="Kenh khac",Cà Mau
 http://tv.ctvcamau.vn/live/radio/radio.m3u8
 #EXTINF:-1 tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/3/38/G1_broadcasting_logo.svg/250px-G1_broadcasting_logo.svg.png" group-title="Kenh khac",G1 SBS
@@ -334,15 +332,15 @@ http://tvshops.bonus-tv.ru:80/cdn/shop24/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="langson" tvg-logo="https://i.imgur.com/yxz02UD.png" group-title="Kenh khac",Lạng Sơn
 http://stream.langsontv.vn/live/285c78da0c246524c90917842f8de03bd21/chunklist.m3u8
 #EXTINF:-1 tvg-logo="https://i.namu.wiki/i/_ok2k1eWuOVMUOzJvkKfMho8XkxLgcH5iEsIGNhQzDp4aRF14b5Xmix5m89ilmJuHqOg-aMghY-3f6xLgX53_mZGuqrhJ36wlohgy64HTGlhuK8Xeg7eybN6MtuGWP62k4aN6EeDPPNT0_VL4T-GpQ.webp" group-title="Kenh khac",MBC Chungbuk
-http://211.33.246.4:32954/cj_live/myStream.sdp/playlist.m3u8
+http://211.33.246.4:32954/cj_live/myStream.sdp/chunklist_w278525564.m3u8
 #EXTINF:-1 tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/0e/Munhwa_Broadcasting_Corporation.svg/960px-Munhwa_Broadcasting_Corporation.svg.png" group-title="Kenh khac",MBC Mokpo
-http://vod.mpmbc.co.kr:1935/live/encoder-tv/chunklist_w300390774.m3u8
+http://vod.mpmbc.co.kr:1935/live/encoder-tv/chunklist_w677142423.m3u8
 #EXTINF:-1 tvg-id="2428" tvg-logo="https://i.imgur.com/dYj3XDa.png" group-title="Kenh khac",NANO
 http://s1.tv-nano.com/Nano_rec/tracks-v1a1/mono.ts.m3u8
 #EXTINF:-1 tvg-id="NeiMonggolTV.cn" tvg-logo="https://i.imgur.com/WeugJBE.png" group-title="Kenh khac",NEI MONGGOL TV
 http://cdn4.skygo.mn/live/disk1/NeigMGL/HLSv3-FTA/NeigMGL-avc1_2000000=669-mp4a_256000=194.m3u8
 #EXTINF:-1 tvg-id="ONBiBi.vn@SD" group-title="Kenh khac",ON BiBi (1080p)
-http://171.238.180.25:18080//263_0.m3u8?AdaptiveType=HLS&SessionID=155b0c63-3f43-4b82-b303-de15a51f0c0b
+http://171.238.180.25:18080//263_0.m3u8?AdaptiveType=HLS&SessionID=1b9e18c6-5aeb-452d-a7f1-dd6beda7b57a
 #EXTINF:-1 tvg-logo="https://i.postimg.cc/sD3KQQ9P/Ovaa-TV-logo.png" group-title="Kenh khac",OVAA TV
 http://vod.tuva.ru/ovaa/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="quangninhradio1" tvg-logo="https://media.baoquangninh.vn/upload/files/logo/logotrangchu4.png" group-title="Kenh khac",QNR1 - Quảng Ninh
@@ -382,7 +380,7 @@ http://tshift-1.telecoma.tv/enisei/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="3203" tvg-logo="https://i.imgur.com/NNmjD9Z.png" group-title="Kenh khac",Звезда Плюс
 http://tvzvezda.bonus-tv.ru/cdn/zvezdaplus/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="2111" tvg-logo="https://i.imgur.com/Ub3gojM.png" group-title="Kenh khac",Калейдоскоп ТВ
-http://serv25.vintera.tv:8081/kaleidoscop/kaleidoscop_sd/chunks.m3u8?nimblesessionid=315599159
+http://serv25.vintera.tv:8081/kaleidoscop/kaleidoscop_sd/chunks.m3u8?nimblesessionid=315709788
 #EXTINF:-1 tvg-id="2015" tvg-logo="https://i.imgur.com/TgZ8Uv1.png" group-title="Kenh khac",Красная линия
 http://s55766.cdn.ngenix.net/s55766-media-origin/rline_high/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="1487" tvg-logo="https://i.imgur.com/hZXBD9F.png" group-title="Kenh khac",Курай ТВ
@@ -405,8 +403,6 @@ http://v4.proofix.ru/0mir/tracks-v1a1/mono.ts.m3u8
 http://tele2dvrnat01-02.cdnvideo.ru/stream/NAT_OTC_ap1f55f482a2df2bede07c661806c4eb/hls/1920x1080@4504/playlist.m3u8
 #EXTINF:-1 tvg-logo="https://i.imgur.com/1HjNIfn.png" group-title="Kenh khac",ОшТВ
 http://212.42.117.34:8080/hls/OshTV.m3u8
-#EXTINF:-1 tvg-logo="https://i.imgur.com/1gciFqi.png" group-title="Kenh khac",Первый Псковский
-http://live-3.otcnet.ru/pskov/tracks-v1a1/mono.m3u8
 #EXTINF:-1 tvg-id="5818" tvg-logo="https://i.imgur.com/33XGMch.png" group-title="Kenh khac",Прима
 http://tele2dvrnat01-02.cdnvideo.ru/stream/NAT_Prima/hls/1920x1080@4504/playlist.m3u8
 #EXTINF:-1 tvg-id="1433" tvg-logo="https://i.imgur.com/uppFhhq.png" group-title="Kenh khac",Просвещение
