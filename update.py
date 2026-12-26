@@ -147,19 +147,19 @@ DRM_PATTERNS = [
 # Thứ tự = thứ tự sắp xếp nhóm trong playlist.
 # So khớp trên text đã bỏ dấu (strip_diacritics) + lowercase, nên pattern chỉ cần ASCII.
 GROUP_CATEGORIES = [
-    ("VTV",                  r"\bvtv(?:\s*(?:[1-9]|can\s*tho))?\b"),
-    ("Kenh thiet yeu",      r"\b(?:qpvn|antv|quoc hoi|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
-    ("Dia phuong",           r"\b(?:dia phuong|local|thvl|hanoic|ptth|truyen hinh .*?(?:tinh|thanh pho))\b"),
-    ("HTV & VTC",            r"\b(?:htv|vtc)\s*\d*\b"),
-    ("Phim & Giai tri",      r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
-    ("The thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
-    ("Thieu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
-    ("Kham pha & Tai lieu",  r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
-    ("Am nhac",              r"\b(?:am nhac|nhac|music|mtv)\b"),
-    ("Tin tuc & Quoc te",    r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
+    ("01. VTV",                  r"\bvtv(?:\s*(?:[1-9]|can\s*tho))?\b"),
+    ("02. Kenh thiet yeu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
+    ("03. Dia phuong",           r"\b(?:dia phuong|local|thvl|hanoic|ptth|truyen hinh .*?(?:tinh|thanh pho))\b"),
+    ("04. HTV & VTC",            r"\b(?:htv|vtc)\s*\d*\b"),
+    ("05. Phim & Giai tri",      r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
+    ("06. The thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
+    ("07. Thieu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
+    ("08. Kham pha & Tai lieu",  r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
+    ("09. Am nhac",              r"\b(?:am nhac|nhac|music|mtv)\b"),
+    ("10. Tin tuc & Quoc te",    r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
 ]
-GROUP_FALLBACK = "Kenh khac"
-GROUP_BACKUP = "Kenh du phong"
+GROUP_FALLBACK = "11. Kenh khac"
+GROUP_BACKUP = "12. Kenh du phong"
 GROUP_RANKS = {name: rank for rank, (name, _pattern) in enumerate(GROUP_CATEGORIES)}
 GROUP_RANKS[GROUP_FALLBACK] = len(GROUP_CATEGORIES)
 GROUP_RANKS[GROUP_BACKUP] = len(GROUP_CATEGORIES) + 1
@@ -602,7 +602,27 @@ def discover_from_repo(repo_url, workdir, report):
 # TẦNG 1B — KIỂM TRA & GỘP KÊNH TỪ NGUỒN
 # ══════════════════════════════════════════════════════════════════════════
 
-ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"')
+ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
+# Cặp thuộc tính hoàn chỉnh (nháy đơn hoặc kép) dùng để bóc khỏi tên kênh,
+# ví dụ: tvg-id='vtvcab2hd' group-title='VTVCAB' catchup='append'
+ATTR_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')")
+
+
+def clean_channel_name(name):
+    """
+    Bóc sạch thuộc tính M3U (cả '...' lẫn "...") khỏi tên kênh.
+    Xử lý cả dạng lỗi thực tế trên TV: tên kênh bị dính cả chuỗi
+    `tvg-id='...' group-title='VTVCAB' catchup='append' ..., Tên thật`.
+    """
+    text = ATTR_TOKEN_RE.sub(" ", name or "")
+    text = re.sub(r"^[\s,]+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    # An toàn cuối: nếu vẫn còn dấu hiệu thuộc tính, lấy phần sau dấu phẩy cuối
+    low = text.lower()
+    if low.startswith("tvg-") or "group-title=" in low:
+        if "," in text:
+            text = text.rsplit(",", 1)[1].strip()
+    return text
 # Thuộc tính HLS thật: RESOLUTION/BANDWIDTH không có ngoặc kép,
 # còn CODECS="a,b" có dấu phẩy bên trong ngoặc kép.
 HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
@@ -615,17 +635,20 @@ def is_http_url(url):
 
 def parse_extinf(line):
     """
-    Tách #EXTINF: thành các trường. Dấu phẩy bên trong ngoặc kép
-    (ví dụ tvg-name="A, B") không được cắt nhầm.
+    Tách #EXTINF: thành các trường. Dấu phẩy bên trong ngoặc kép LẪN nháy đơn
+    (ví dụ tvg-name="A, B" hay tvg-name='A, B') không được cắt nhầm.
     """
     body = line.split(":", 1)[1] if ":" in line else line
-    # Tìm dấu phẩy đầu tiên nằm NGOÀI ngoặc kép -> đó là ranh giới tên kênh
-    in_quotes = False
+    # Tìm dấu phẩy đầu tiên nằm NGOÀI cặp nháy ('...' hoặc "...") -> ranh giới tên kênh
+    quote_char = ""
     split_at = -1
     for idx, char in enumerate(body):
-        if char == '"':
-            in_quotes = not in_quotes
-        elif char == "," and not in_quotes:
+        if quote_char:
+            if char == quote_char:
+                quote_char = ""
+        elif char in "\"'":
+            quote_char = char
+        elif char == ",":
             split_at = idx
             break
     if split_at >= 0:
@@ -633,9 +656,14 @@ def parse_extinf(line):
     else:
         head, name = body, ""
 
-    attrs = {k.lower(): v.strip() for k, v in ATTR_RE.findall(head)}
+    # ATTR_RE hỗ trợ cả nháy kép lẫn nháy đơn: key="v" hoặc key='v'
+    attrs = {}
+    for match in ATTR_RE.finditer(head):
+        key = match.group(1).lower()
+        value = match.group(2) if match.group(2) is not None else (match.group(3) or "")
+        attrs[key] = value.strip()
     return {
-        "name": name,
+        "name": clean_channel_name(name),
         "group": attrs.get("group-title", ""),
         "tvg_id": attrs.get("tvg-id", ""),
         "tvg_logo": attrs.get("tvg-logo", ""),
@@ -1336,10 +1364,12 @@ def render_m3u(channels):
     """Sinh nội dung .m3u: đúng 1 dòng #EXTM3U, LF, UTF-8 không BOM."""
     lines = ["#EXTM3U"]
     for channel in channels:
-        name = clean_field(channel["name"])
+        name = clean_field(clean_channel_name(channel["name"]))
+        if name.lower().startswith("tvg-") or "group-title=" in name.lower():
+            name = clean_channel_name(name)
         group = clean_field(channel.get("group", ""))
         tvg_id = clean_field(channel.get("tvg_id", ""), 80)
-        tvg_logo = clean_field(channel.get("tvg_logo", ""), 300).replace('"', "")
+        tvg_logo = clean_field(channel.get("tvg_logo", ""), 300).replace('"', "").replace("'", "")
 
         attrs = []
         if tvg_id:
