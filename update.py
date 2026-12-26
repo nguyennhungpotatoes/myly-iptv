@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -146,19 +147,29 @@ DRM_PATTERNS = [
 # Thứ tự = thứ tự sắp xếp nhóm trong playlist.
 # So khớp trên text đã bỏ dấu (strip_diacritics) + lowercase, nên pattern chỉ cần ASCII.
 GROUP_CATEGORIES = [
-    ("VTV & Thiet yeu",     r"\b(?:vtv|thiet yeu|qpvn|quoc hoi)"),
-    ("HTV & VTC",           r"\b(?:htv|vtc)"),
-    ("Phim & Giai tri",     r"\b(?:phim|giai tri|movie|cinema|entertainment|series)\b"),
-    ("The thao",            r"\b(?:the thao|sport|euro|world cup)"),
-    ("Thieu nhi",           r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)"),
-    ("Kham pha & Tai lieu", r"\b(?:kham pha|tai lieu|discover|document|geographic|animal|khoa hoc|nature|history)"),
-    ("Dia phuong",          r"\b(?:dia phuong|local|thvl|hanoic|ptth)"),
-    ("Am nhac",             r"\b(?:am nhac|nhac|music|mtv)"),
-    ("Tin tuc & Quoc te",   r"\b(?:tin tuc|news|antv|quoc te|international|cnn|bbc|aljazeera|thoi su|world)"),
+    ("VTV",                  r"\bvtv(?:\s*(?:[1-9]|can\s*tho))?\b"),
+    ("Kenh thiet yeu",      r"\b(?:qpvn|antv|quoc hoi|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
+    ("Dia phuong",           r"\b(?:dia phuong|local|thvl|hanoic|ptth|truyen hinh .*?(?:tinh|thanh pho))\b"),
+    ("HTV & VTC",            r"\b(?:htv|vtc)\s*\d*\b"),
+    ("Phim & Giai tri",      r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
+    ("The thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
+    ("Thieu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
+    ("Kham pha & Tai lieu",  r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
+    ("Am nhac",              r"\b(?:am nhac|nhac|music|mtv)\b"),
+    ("Tin tuc & Quoc te",    r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
 ]
 GROUP_FALLBACK = "Kenh khac"
+GROUP_BACKUP = "Kenh du phong"
 GROUP_RANKS = {name: rank for rank, (name, _pattern) in enumerate(GROUP_CATEGORIES)}
 GROUP_RANKS[GROUP_FALLBACK] = len(GROUP_CATEGORIES)
+GROUP_RANKS[GROUP_BACKUP] = len(GROUP_CATEGORIES) + 1
+
+# Lọc tuyệt đối nội dung người lớn ở ngay bước parse, trước mọi probe/output.
+ADULT_CONTENT_RE = re.compile(
+    r"(?:xxx|adult|18\s*\+?|porn|porno|sex(?:y|cam)?|erotic|playboy|hustler|"
+    r"brazzers|hentai|nsfw|cam4|onlyfans|xhamster|xvideos|redtube|nude|explicit)",
+    re.IGNORECASE,
+)
 
 # Kênh VN thiết yếu: chỉ coi là chết thật khi 404/410 hoặc lỗi DNS.
 # 403/451/timeout/SSL từ IP nước ngoài của GitHub Actions -> soft-pass giữ lại.
@@ -631,8 +642,14 @@ def parse_extinf(line):
     }
 
 
+def is_adult_content(*values):
+    """True nếu group, tên hoặc URL chứa dấu hiệu nội dung người lớn."""
+    text = " ".join(str(value or "") for value in values)
+    return bool(ADULT_CONTENT_RE.search(text))
+
+
 def parse_playlist(text):
-    """Parse playlist .m3u thành list kênh {name, group, tvg_id, tvg_logo, url}."""
+    """Parse playlist và loại nội dung 18+ ngay khi đọc đầu vào."""
     channels = []
     pending = None
     for raw_line in text.splitlines():
@@ -645,9 +662,11 @@ def parse_playlist(text):
         if line.startswith("#"):
             continue
         if pending is None:
-            # URL không có #EXTINF đi kèm vẫn nhận, tên tạm để trống
             pending = {"name": "", "group": "", "tvg_id": "", "tvg_logo": ""}
         if not is_http_url(line.split("|", 1)[0]):
+            continue
+        if is_adult_content(pending.get("group"), pending.get("name"), line):
+            pending = None
             continue
         channel = dict(pending)
         channel["url"] = line
@@ -985,6 +1004,8 @@ def check_channel(channel):
         "network_failed": False,
         "soft_pass": False,
         "soft_reason": "",
+        "verified_live": False,
+        "_response_ms": 0,
     }
 
     pinned = channel.get("pinned", False)
@@ -998,12 +1019,15 @@ def check_channel(channel):
     }
 
     def do_fetch(target):
-        return curl_fetch(
+        started = time.monotonic()
+        fetched = curl_fetch(
             target,
             timeout=CHANNEL_TIMEOUT,
             user_agent=request_headers["user_agent"],
             referer=request_headers["referer"],
         )
+        fetched["response_ms"] = int((time.monotonic() - started) * 1000)
+        return fetched
 
     def soft_keep(reason):
         """Giữ kênh VN khi không xác minh được (geo-block/timeout từ IP nước ngoài)."""
@@ -1013,6 +1037,7 @@ def check_channel(channel):
         result["final_url"] = url  # giữ nguyên URL + UA/Referer gốc khi ghi M3U
         result["flags"] = {}
         result["score"] = score_channel(base_url, {}, pinned)
+        result["_response_ms"] = 0
         return result
 
     def die(reason, network=False):
@@ -1061,6 +1086,8 @@ def check_channel(channel):
             return die(reason)
         result["ok"] = True
         result["flags"] = flags
+        result["verified_live"] = True
+        result["_response_ms"] = fetch.get("response_ms", 0)
         target_base = base_url if has_dynamic_token(effective) else effective
         result["final_url"] = target_base + pipe_suffix
         result["score"] = score_channel(target_base, flags, pinned)
@@ -1126,6 +1153,8 @@ def check_channel(channel):
             "final_url": target_base + pipe_suffix,
             "flags": flags,
             "score": score_channel(target_base, flags, pinned),
+            "verified_live": True,
+            "_response_ms": child.get("response_ms", fetch.get("response_ms", 0)),
         }
 
         if flags.get("ts"):
@@ -1197,15 +1226,58 @@ def normalize_name(name):
 
 
 def classify_group(name, group=""):
-    """
-    Chuẩn hoá group-title về 1 trong 10 nhóm cố định (không emoji).
-    So khớp trên tên kênh + nhóm gốc, đã bỏ dấu, theo thứ tự ưu tiên.
-    """
+    """Chuẩn hoá group-title về một trong 12 nhóm cố định."""
     text = strip_diacritics(f"{group} {name}").lower()
     for canonical, pattern in GROUP_CATEGORIES:
         if re.search(pattern, text):
             return canonical
     return GROUP_FALLBACK
+
+
+def channel_resolution(channel):
+    """Độ phân giải dùng để xếp hạng: FHD/1080 > HD/720 > SD."""
+    flags = channel.get("_flags") or {}
+    height = int(flags.get("height") or 0)
+    text = strip_diacritics(f"{channel.get('name', '')} {channel.get('url', '')}").lower()
+    if height >= 1080 or re.search(r"\b(?:fhd|full\s*hd|1080p)\b", text):
+        return 3
+    if height >= 720 or re.search(r"\b(?:hd|720p)\b", text):
+        return 2
+    if height > 0 or re.search(r"\b(?:sd|480p|360p)\b", text):
+        return 1
+    return 0
+
+
+def channel_quality_key(channel):
+    """Xếp hạng chính: live thật, HTTP, độ phân giải, tốc độ, ít header."""
+    flags = channel.get("_flags") or {}
+    live = 0 if channel.get("_soft_pass") else 1
+    protocol = 1 if channel.get("url", "").lower().startswith("http://") else 0
+    resolution = channel_resolution(channel)
+    response_ms = channel.get("_response_ms")
+    speed = -(response_ms if isinstance(response_ms, (int, float)) else 10**9)
+    base_url, _suffix, options = split_pipe_options(channel.get("url", ""))
+    header_complexity = -len(options)
+    return (live, protocol, resolution, speed, header_complexity, channel.get("score", 0))
+
+
+def split_primary_and_backups(channels):
+    """Giữ luồng tốt nhất mỗi tên ở nhóm chính; các luồng còn lại vào dự phòng."""
+    grouped = defaultdict(list)
+    for channel in channels:
+        grouped[normalize_name(channel["name"])].append(channel)
+
+    primary = []
+    backups = []
+    for _name, items in grouped.items():
+        items.sort(key=channel_quality_key, reverse=True)
+        primary.append(items[0])
+        for backup in items[1:]:
+            item = dict(backup)
+            item["group"] = GROUP_BACKUP
+            item["name"] = f"{clean_field(item['name'])} (2)"
+            backups.append(item)
+    return primary, backups
 
 
 BACKUP_NAME_RE = re.compile(r"\s*\(\d+\)$")
@@ -1225,18 +1297,14 @@ def natural_key(text):
 
 
 def sort_channels(channels):
-    """
-    Sắp xếp theo 10 nhóm chuẩn hoá; trong nhóm: natural sort theo tên kênh,
-    các luồng dự phòng "(2)" của cùng một kênh đứng ngay sau luồng chính.
-    """
+    """Sắp xếp 12 nhóm cố định; nhóm dự phòng luôn ở cuối."""
     def sort_key(channel):
         norm = normalize_name(channel["name"])
         base = BACKUP_NAME_RE.sub("", norm).strip() or norm
         return (
             GROUP_RANKS.get(channel["group"], GROUP_RANKS[GROUP_FALLBACK]),
             natural_key(base),
-            1 if norm != base else 0,      # dự phòng sau luồng chính
-            -channel["score"],
+            -channel.get("score", 0),
             natural_key(channel["name"]),
         )
 
@@ -1255,25 +1323,9 @@ def dedupe_by_url(channels):
 
 
 def limit_per_name(channels):
-    """
-    Tối đa 2 luồng tốt nhất cho mỗi tên kênh chuẩn hoá.
-    Kênh ghim được xếp trước khi hoà điểm, nên luôn giữ được suất.
-    Luồng dự phòng thứ 2 được ghi thêm " (2)".
-    """
-    grouped = defaultdict(list)
-    for channel in channels:
-        grouped[normalize_name(channel["name"])].append(channel)
-
-    output = []
-    for _key, items in grouped.items():
-        items.sort(key=lambda c: (c["score"], 1 if c.get("_pinned") else 0), reverse=True)
-        kept = items[:MAX_STREAMS_PER_NAME]
-        output.append(kept[0])
-        for backup in kept[1:]:
-            backup = dict(backup)
-            backup["name"] = f"{clean_field(backup['name'])} (2)"
-            output.append(backup)
-    return output
+    """Tương thích API cũ: giữ tối đa 2 luồng, luồng thứ hai là dự phòng."""
+    primary, backups = split_primary_and_backups(channels)
+    return primary + backups[: max(0, len(primary) * (MAX_STREAMS_PER_NAME - 1))]
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -1496,6 +1548,8 @@ def main():
                 channel["url"] = outcome["final_url"]
                 channel["score"] = outcome["score"]
                 channel["_flags"] = outcome["flags"]
+                channel["verified_live"] = outcome.get("verified_live", False)
+                channel["_response_ms"] = outcome.get("_response_ms", 0)
                 if outcome.get("soft_pass"):
                     channel["_soft_pass"] = outcome.get("soft_reason", "")
                     soft_passed.append((channel["name"], outcome.get("soft_reason", "")))
@@ -1513,19 +1567,28 @@ def main():
 
     log(f"  · {len(passed)} kênh đạt chuẩn Android 4.4.4 / {len(candidates)} kênh thử")
 
-    # ── Chấm điểm lại theo độ phân giải, khử trùng, sắp xếp ───────────────
-    # Chuẩn hoá group-title về 10 nhóm cố định trước khi sắp xếp
     for channel in passed:
+        if is_adult_content(channel.get("group"), channel.get("name"), channel.get("url")):
+            channel["_adult_filtered"] = True
+            continue
         channel["group"] = classify_group(channel["name"], channel.get("group", ""))
-    # Kênh ghim hoà điểm được ưu tiên giữ suất, nên gộp chung trước khi giới hạn
+
+    passed = [c for c in passed if not c.get("_adult_filtered")]
     deduped = dedupe_by_url(passed)
-    # Bảng tổng hợp: mọi kênh còn sống sau khử trùng, KHÔNG giới hạn 2 luồng/kênh
-    aggregate_channels = sort_channels(deduped)
-    final_channels = sort_channels(limit_per_name(deduped))
+    primary, backups = split_primary_and_backups(deduped)
+    aggregate_channels = sort_channels(primary + backups)
 
-    http_only = [c for c in final_channels if c["url"].lower().startswith("http://")]
-
-    # ── Báo cáo Bảng 1 ────────────────────────────────────────────────────
+    all_channels = [c for c in aggregate_channels if c.get("verified_live") or c.get("_soft_pass")]
+    android_candidates = [
+        c for c in primary + backups
+        if c.get("verified_live") and not c.get("_soft_pass")
+    ]
+    android_candidates.sort(key=channel_quality_key, reverse=True)
+    android_channels = sort_channels(android_candidates)
+    http_only = [
+        c for c in android_channels
+        if c["url"].lower().startswith("http://") and c.get("verified_live")
+    ]
     source_rows = []
     for stats in sorted(source_stats, key=lambda s: -per_source_pass.get(s["url"], 0)):
         source_rows.append(
@@ -1544,8 +1607,8 @@ def main():
             }
         )
 
-    http_main = sum(1 for c in final_channels if c["url"].lower().startswith("http://"))
-    https_main = len(final_channels) - http_main
+    http_main = sum(1 for c in android_channels if c["url"].lower().startswith("http://"))
+    https_main = len(android_channels) - http_main
 
     log("\nBẢNG 1 — PHÂN TÍCH TỪNG NGUỒN ĐẦU VÀO")
     log(render_table1(source_rows))
@@ -1558,20 +1621,20 @@ def main():
     log(render_table2(reasons))
 
     log("\nKẾT QUẢ")
-    log(f"  {OUTPUT_ALL}       : {len(aggregate_channels)} kênh (tất cả kênh sống, khử trùng)")
-    log(f"  {OUTPUT_MAIN} : {len(final_channels)} kênh (HTTP {http_main} / HTTPS {https_main})")
+    log(f"  {OUTPUT_ALL}       : {len(all_channels)} kênh (live + soft-pass, khử trùng)")
+    log(f"  {OUTPUT_MAIN} : {len(android_channels)} kênh (HTTP {http_main} / HTTPS {https_main})")
     log(f"  {OUTPUT_HTTP} : {len(http_only)} kênh")
 
     # ── Ghi file, có cơ chế an toàn ───────────────────────────────────────
     log("\n[GHI FILE]")
-    if not final_channels:
-        log("  ! Không có kênh hợp lệ -> KHÔNG ghi đè playlist .m3u cũ.")
+    if not android_channels:
+        log("  ! Không có kênh HTTP 200 hợp lệ -> KHÔNG ghi đè playlist .m3u cũ.")
     else:
-        write_playlist(OUTPUT_ALL, render_m3u(aggregate_channels))
-        write_playlist(OUTPUT_MAIN, render_m3u(final_channels))
+        write_playlist(OUTPUT_ALL, render_m3u(all_channels))
+        write_playlist(OUTPUT_MAIN, render_m3u(android_channels))
         write_playlist(OUTPUT_HTTP, render_m3u(http_only))
-        log(f"  ✓ {OUTPUT_ALL} ({len(aggregate_channels)} kênh)")
-        log(f"  ✓ {OUTPUT_MAIN} ({len(final_channels)} kênh)")
+        log(f"  ✓ {OUTPUT_ALL} ({len(all_channels)} kênh)")
+        log(f"  ✓ {OUTPUT_MAIN} ({len(android_channels)} kênh)")
         log(f"  ✓ {OUTPUT_HTTP} ({len(http_only)} kênh)")
 
         log(f"\n20 dòng đầu của {OUTPUT_MAIN}:")
@@ -1616,8 +1679,8 @@ def main():
         or "| Lý do | Số kênh |\n|---|---|"
     )
     summary_parts.append("\n## Kết quả\n")
-    summary_parts.append(f"- `{OUTPUT_ALL}`: **{len(aggregate_channels)}** kênh (tất cả kênh sống, khử trùng)")
-    summary_parts.append(f"- `{OUTPUT_MAIN}`: **{len(final_channels)}** kênh (HTTP {http_main} / HTTPS {https_main})")
+    summary_parts.append(f"- `{OUTPUT_ALL}`: **{len(all_channels)}** kênh (live + soft-pass, khử trùng)")
+    summary_parts.append(f"- `{OUTPUT_MAIN}`: **{len(android_channels)}** kênh (HTTP {http_main} / HTTPS {https_main})")
     summary_parts.append(f"- `{OUTPUT_HTTP}`: **{len(http_only)}** kênh")
     if soft_passed:
         summary_parts.append(
