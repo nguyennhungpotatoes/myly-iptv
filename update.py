@@ -7,7 +7,8 @@ cho tivi Asanzo 32E800 (Android 4.4.4 / API 19) + app thisisfaizi/tv-channels 1.
 Luồng chạy:
   Tầng 1: git clone --depth 1 upstream -> quét tĩnh (.py/.yml/.json/.txt/.sh/.m3u)
           -> trích URL nguồn (cả nguồn đang bật lẫn bị comment)
-          -> curl kiểm tra từng nguồn -> gộp & khử trùng kênh
+          -> curl kiểm tra từng nguồn -> lọc blacklist kênh ngừng hoạt động
+          -> gộp & khử trùng kênh
   Tầng 2: kiểm tra từng kênh có thật sự phát được trên Android 4.4.4
           (HLS, TLS 1.2, không DRM/fMP4/codec lạ, quét sâu 2 lớp) -> chấm điểm
   Xuất:   android44.m3u (lọc chuẩn Android 4.4.4)
@@ -142,13 +143,40 @@ DRM_PATTERNS = [
     (r'#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="[^"]*\.(?:fmp4|m4s)"', "audio track fMP4"),
 ]
 
+# ── Bộ lọc cứng kênh đã ngừng phát sóng / giải thể ────────────────────────
+# Áp dụng ngay khi đọc playlist, TRƯỚC cả phân nhóm và kiểm tra URL.
+# (KHÔNG đưa Vietoday vào đây vì Vietoday vẫn hoạt động — định tuyến sang Quốc tế.)
+DEAD_CHANNEL_PATTERNS = [
+    # Đài VTC (VTC1..VTC16, VTC HD, VTC Now, VTC TV)
+    r"\bvtc\s*(?:[1-9]|1[0-6]|hd|now|tv)?\b",
+    # VOVTV / Truyền hình VOV
+    r"\bvov\s*tv\b",
+    r"truyen\s*hinh\s*vov",
+    # Truyền hình Thông tấn (VNEWS / TTXVN)
+    r"\bvnews\b",
+    r"\bttxvn\b",
+    r"thong\s*tan",
+    # Truyền hình Quốc hội Việt Nam
+    r"quoc\s*hoi",
+    r"\bqhtv\b",
+    r"\bqh\s*tv\b",
+    # Truyền hình Nhân Dân
+    r"nhan\s*dan",
+    # An Viên / BTV9 / AVG / MobiTV
+    r"an\s*vien",
+    r"\bbtv9\b",
+    r"\bavg\b",
+    r"\bmobitv\b",
+]
+DEAD_CHANNEL_RE = re.compile("|".join(DEAD_CHANNEL_PATTERNS), re.IGNORECASE)
+
 # Nhóm chuẩn hoá (KHÔNG dùng emoji, KHÔNG số thứ tự).
+# Đã bỏ nhóm "HTV & VTC" vì VTC đã ngừng phát sóng.
 GROUP_CATEGORIES = [
     ("VTV",                  r"\bvtv\s*(?:[1-9](?:\s*(?:tay nam bo|tay nguyen))?|can\s*tho)\b"),
-    ("Kênh Thiết yếu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
+    ("Kênh Thiết yếu",       r"\b(?:qpvn|antv|vietnam\s*today|vn\s*today|vntoday|thiet yeu)\b"),
     ("Địa phương",           r"\b(?:dia phuong|local|thvl\s*\d*|ptth|thp\s*\d*|drt\s*\d*|thtpct\s*\d*|ntv\s*\d*|ttv\s*\d*|btv\s*\d*|dnrtv\s*\d*|qtv\s*\d*|nbtv\s*\d*)\b"),
-    ("HTV & VTC",            r"\b(?:htv|vtc)\b"),
-    ("Giải trí",             r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show|vtvgo|suc khoe|vui ve|sci-?fi|shopping|vietshopping)\b"),
+    ("Giải trí",             r"\b(?:htvc|phim|giai tri|movie|cinema|entertainment|series|show|vtvgo|suc khoe|vui ve|sci-?fi|shopping|vietshopping)\b"),
     ("Thể thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football|blv|uefa)\b"),
     ("Thiếu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
     ("Khám phá",             r"\b(?:kham pha|tai lieu|discover|discovery|document|documentary|explore|geographic|animal|khoa hoc|nature|history)\b"),
@@ -166,23 +194,30 @@ LOCAL_STATION_CODES = (
     "NBTV", "HANOITV", "PTTH",
 )
 
-LOCAL_PROVINCES = (
-    "ha noi", "hai phong", "da nang", "can tho", "nghe an", "thanh hoa",
-    "binh duong", "dong nai", "quang ninh", "ninh binh", "vinh long",
-    "an giang", "bac lieu", "bac kan", "bac giang", "bac ninh", "ben tre",
-    "binh dinh", "binh phuoc", "binh thuan", "ca mau", "cao bang",
-    "dien bien", "dong thap", "gia lai", "ha giang", "ha tinh", "hai duong",
-    "hau giang", "hoa binh", "hung yen", "khanh hoa", "kien giang",
-    "kon tum", "lai chau", "lam dong", "lang son", "lao cai", "long an",
-    "nam dinh", "ninh thuan", "phu tho", "phu yen", "quang binh",
-    "quang nam", "quang ngai", "quang tri", "soc trang", "son la", "tay ninh",
-    "thai binh", "thai nguyen", "thua thien hue", "tien giang", "tra vinh",
-    "tuyen quang", "yen bai", "ho chi minh",
+# Thứ tự ưu tiên vùng miền trong nhóm "Địa phương":
+# 0: Ninh Bình & lân cận -> 1: Miền Bắc -> 2: Miền Trung & Tây Nguyên -> 3: Miền Nam & ĐBSCL
+LOCAL_PRIORITY_PROVINCES = (
+    "ninh binh", "nam dinh", "ha nam", "thanh hoa", "hai phong", "quang ninh",
 )
-MAJOR_LOCAL_PROVINCES = {
-    "ha noi", "hai phong", "da nang", "can tho", "nghe an", "thanh hoa",
-    "binh duong", "dong nai", "quang ninh", "ninh binh", "vinh long",
-}
+NORTH_PROVINCES = (
+    "ha noi", "bac giang", "bac kan", "bac ninh", "cao bang", "dien bien",
+    "ha giang", "hai duong", "hoa binh", "hung yen", "lai chau", "lang son",
+    "lao cai", "phu tho", "son la", "thai binh", "thai nguyen", "tuyen quang",
+    "yen bai",
+)
+CENTRAL_PROVINCES = (
+    "da nang", "nghe an", "ha tinh", "quang binh", "quang tri", "thua thien hue",
+    "quang nam", "quang ngai", "binh dinh", "phu yen", "khanh hoa", "ninh thuan",
+    "binh thuan", "kon tum", "gia lai", "dak lak", "dak nong", "lam dong",
+)
+SOUTH_PROVINCES = (
+    "ho chi minh", "binh duong", "dong nai", "binh phuoc", "tay ninh",
+    "ba ria vung tau", "can tho", "vinh long", "an giang", "bac lieu",
+    "ben tre", "ca mau", "dong thap", "hau giang", "kien giang", "long an",
+    "soc trang", "tien giang", "tra vinh",
+)
+
+LOCAL_PROVINCES = LOCAL_PRIORITY_PROVINCES + NORTH_PROVINCES + CENTRAL_PROVINCES + SOUTH_PROVINCES
 LOCAL_PROVINCE_RE = re.compile(
     r"\b(?:" + "|".join(re.escape(p) for p in LOCAL_PROVINCES) + r")\b"
 )
@@ -191,22 +226,28 @@ LOCAL_STATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Thứ tự cứng trong nhóm "Kênh Thiết yếu":
+# CHỈ ghim cứng 3 kênh: QPVN (0) -> ANTV (1) -> Vietnam Today (2)
+# Các kênh khác nếu lọt vào nhóm này xếp phía sau theo nhóm A–Z.
 ESSENTIAL_ORDER_RE = [
-    (re.compile(r"\b(?:qpvn|antv|nhan dan|vnews|ttxvn|quoc hoi)\b"), 0),
-    (re.compile(r"\b(?:hanoitv|htv)\s*\d*\b"), 1),
-    (re.compile(r"\bsctv\s*\d*\b"), 2),
-    (re.compile(LOCAL_STATION_RE.pattern, re.IGNORECASE), 3),
+    (re.compile(r"\b(?:qpvn|quoc\s*phong|qp-?vn)\b"), 0),
+    (re.compile(r"\b(?:antv|an\s*ninh|cong\s*an)\b"), 1),
+    (re.compile(r"\b(?:vietnam\s*today|vn\s*today|vntoday|vietnamtoday)\b"), 2),
+    (re.compile(r"\b(?:hanoitv|hanoi\s*[12]|htv\s*\d*)\b"), 3),
+    (re.compile(r"\bsctv\s*\d*\b"), 4),
+    (re.compile(LOCAL_STATION_RE.pattern, re.IGNORECASE), 5),
 ]
 
 VN_NAME_RE = re.compile(
     r"(?:[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]"
-    r"|\b(?:vtvgo|vtv|htv|sctv|vtc|thvl|phim truyện|truyen hinh|viet|vn|"
-    r"ha noi|hanoi|tp\.?\s*hcm|ho chi minh)\b)",
+    r"|\b(?:vtvgo|vtv|htv|htvc|sctv|thvl|phim truyện|truyen hinh|viet|vn|"
+    r"ha noi|hanoi|tp\.?\s*hcm|ho chi minh|vietnam\s*today)\b)",
     re.IGNORECASE,
 )
 
+# Chỉ giữ soft-pass cho các kênh VN thiết yếu còn đang hoạt động
 VN_SOFT_PASS_RE = re.compile(
-    r"(?<![a-z0-9])(?:vtv|htv|vtc|antv|qpvn|quoc\s*hoi|thvl|sctv)",
+    r"(?<![a-z0-9])(?:vtv|htv|antv|qpvn|vietnam\s*today|vn\s*today|vntoday|thvl|sctv)",
     re.IGNORECASE,
 )
 
@@ -273,6 +314,18 @@ def read_text(path):
             return handle.read()
     except OSError:
         return ""
+
+
+def strip_diacritics(text):
+    text = (text or "").replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def is_dead_channel(name, group=""):
+    """Loại bỏ kênh đã ngừng phát sóng / giải thể ngay trước khi phân loại & check URL."""
+    text = strip_diacritics(f"{name or ''} {group or ''}").lower()
+    return bool(DEAD_CHANNEL_RE.search(text))
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -591,7 +644,7 @@ def discover_from_repo(repo_url, workdir, report):
 # TẦNG 1B — KIỂM TRA & GỘP KÊNH TỪ NGUỒN
 # ══════════════════════════════════════════════════════════════════════════
 
-ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
+ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')')
 ATTR_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')")
 HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
 TAG_NOISE_RE = re.compile(
@@ -676,6 +729,10 @@ def parse_playlist(text):
             pending = None
             continue
         if RADIO_ONLY_RE.search(f"{pending.get('group', '')} {pending.get('name', '')}"):
+            pending = None
+            continue
+        # Loại bỏ ngay kênh đã ngừng phát sóng / giải thể (không cho vào bất kỳ nhóm hay Dự phòng nào)
+        if is_dead_channel(pending.get("name", ""), pending.get("group", "")):
             pending = None
             continue
         channel = dict(pending)
@@ -915,12 +972,6 @@ def inspect_media_playlist(fetch):
         "height": 0,
     }
     return True, "", flags
-
-
-def strip_diacritics(text):
-    text = (text or "").replace("đ", "d").replace("Đ", "D")
-    nfkd = unicodedata.normalize("NFD", text)
-    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
 
 def is_vn_essential(name, group=""):
@@ -1249,33 +1300,70 @@ def essential_subrank(channel):
     for pattern, rank in ESSENTIAL_ORDER_RE:
         if pattern.search(text):
             return rank
-    return 4
+    return 6
+
+
+def local_region_subrank(channel):
+    """Sắp xếp nhóm Địa phương: Ninh Bình & lân cận -> Miền Bắc -> Miền Trung/Tây Nguyên -> Miền Nam."""
+    text = strip_diacritics(" ".join(str(channel.get(k, "")) for k in ("name", "group", "tvg_id"))).lower()
+    for idx, prov in enumerate(LOCAL_PRIORITY_PROVINCES):
+        if re.search(rf"\b{re.escape(prov)}\b", text):
+            return (0, idx)
+    if re.search(r"\bnbtv\b", text):
+        return (0, 0)
+    for prov in NORTH_PROVINCES:
+        if re.search(rf"\b{re.escape(prov)}\b", text):
+            return (1, 0)
+    for prov in CENTRAL_PROVINCES:
+        if re.search(rf"\b{re.escape(prov)}\b", text):
+            return (2, 0)
+    for prov in SOUTH_PROVINCES:
+        if re.search(rf"\b{re.escape(prov)}\b", text):
+            return (3, 0)
+    return (4, 0)
 
 
 def classify_group(name, group="", tvg_id="", url=""):
     text = strip_diacritics(f"{group} {name} {tvg_id} {url}").lower()
 
+    # 1. Nhóm VTV
     if re.search(r"\bvtv\s*(?:[1-9](?:\s*(?:tay nam bo|tay nguyen))?|can tho)\b", text):
         return "VTV"
 
-    national = re.search(r"\b(?:qpvn|antv|nhan dan|vnews|ttxvn|quoc hoi)\b", text)
+    # 2. Nhóm Kênh Thiết yếu (ưu tiên trước Địa phương / Kênh khác / Kênh Dự phòng)
+    #    Ghim cứng: QPVN -> ANTV -> Vietnam Today
+    pinned_essential = re.search(
+        r"\b(?:qpvn|quoc\s*phong|qp-?vn|antv|an\s*ninh|cong\s*an|vietnam\s*today|vn\s*today|vntoday|vietnamtoday)\b",
+        text,
+    )
+    if pinned_essential:
+        return "Kênh Thiết yếu"
+
+    # 3. Tách riêng Vietoday -> Quốc tế (tránh nhầm với Vietnam Today)
+    if re.search(r"\bvietoday\b", text):
+        return "Quốc tế"
+
+    # 4. Tách riêng HTVC -> Giải trí
+    if re.search(r"\bhtvc\b", text):
+        return "Giải trí"
+
+    # 5. Hà Nội, HTV, SCTV, THVL -> Kênh Thiết yếu (vẫn qua bộ lọc & check link sống)
     hanoi_htv = re.search(r"\b(?:hanoitv|hanoi\s*[12]|htv\s*\d*)\b", text) or (
         re.search(r"\bh[12]\b", text) and re.search(r"\bha\s*noi\b", text)
     )
     sctv = re.search(r"\bsctv\s*\d*\b", text)
     thvl_station = re.search(r"\bthvl\s*[1-4]\b", text)
-    if national or hanoi_htv or sctv or thvl_station:
+    if hanoi_htv or sctv or thvl_station:
         return "Kênh Thiết yếu"
 
-    if re.search(r"\b(?:vtc\s*\d*|vtc)\b", text):
-        return "HTV & VTC"
-
+    # 6. Địa phương
     local_station = bool(LOCAL_STATION_RE.search(text))
     province = bool(LOCAL_PROVINCE_RE.search(text))
     if re.search(r"\b(?:dia phuong|dia dai|dai dia phuong)\b", text) or local_station or province:
         return "Địa phương"
 
-    for canonical, pattern in GROUP_CATEGORIES[4:]:
+    # 7. Các nhóm chuyên đề còn lại (Giải trí, Thể thao, Thiếu nhi, Khám phá, Âm nhạc, Quốc tế)
+    for canonical, pattern in GROUP_CATEGORIES[3:]:
         if re.search(pattern, text):
             return canonical
     return GROUP_FALLBACK
@@ -1376,11 +1464,13 @@ def sort_channels(channels):
         origin_group_rank = GROUP_RANKS.get(origin_group, GROUP_RANKS[GROUP_FALLBACK])
         vtv_rank = vtv_subrank(channel_name) if origin_group == "VTV" else (0, 0)
         essential_rank = essential_subrank(channel) if origin_group == "Kênh Thiết yếu" else 0
+        local_rank = local_region_subrank(channel) if origin_group == "Địa phương" else (0, 0)
         return (
             group_rank,
             origin_group_rank,
             vtv_rank,
             essential_rank,
+            local_rank,
             vietnamese_rank,
             natural_key(norm),
             natural_key(channel_name),
