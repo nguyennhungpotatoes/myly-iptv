@@ -842,14 +842,16 @@ def variant_looks_bad(variant):
 def variant_priority(variant):
     height = variant["height"]
     bandwidth = variant["bandwidth"]
-    if 480 <= height <= 720:
-        tier = 0 if (0 < bandwidth <= MAX_BITRATE_OK) else 1
-    elif 0 < height < 480:
+    if height >= 1080:
+        tier = 0 if (0 < bandwidth <= 6_000_000) else 1
+    elif 720 <= height < 1080:
         tier = 2
-    else:
+    elif 480 <= height < 720:
         tier = 3
-    cheap_first = bandwidth if bandwidth > 0 else 10**12
-    return (tier, cheap_first)
+    else:
+        tier = 4
+    # Cùng tier thì ưu tiên bitrate cao hơn để nét hơn
+    return (tier, -(bandwidth if bandwidth > 0 else 0))
 
 
 AUDIO_ONLY_EXTS = (".aac", ".mp3", ".m4a", ".ac3")
@@ -1092,7 +1094,7 @@ def check_channel(channel):
             last_reason = "Blocklist domain (variant)"
             continue
 
-        target_base = base_url if has_dynamic_token(child_effective) else child_effective
+        target_base = base_url
         flags["height"] = variant["height"]
         candidate = {
             "ok": True,
