@@ -1021,6 +1021,11 @@ def check_channel(channel):
     base_url, pipe_suffix, pipe_opts = split_pipe_options(url)
     soft_pass = pinned or is_vn_essential(channel.get("name", ""), channel.get("group", ""))
     is_vtv = bool(VTV_CHANNEL_RE.search(strip_diacritics(channel.get("name", ""))))
+    is_essential_top = bool(re.search(
+        r"\b(?:qpvn|quoc\s*phong|qp-?vn|antv|an\s*ninh|cong\s*an|vietnam\s*today|vn\s*today|vntoday|vietnamtoday)\b",
+        strip_diacritics(channel.get("name", "")).lower(),
+    ))
+    is_relaxed_target = is_vtv or is_essential_top
 
     request_headers = {
         "user_agent": pipe_opts.get("user-agent") or None,
@@ -1031,7 +1036,7 @@ def check_channel(channel):
         started = time.monotonic()
         fetched = curl_fetch(
             target,
-            timeout=VTV_CHANNEL_TIMEOUT if is_vtv else CHANNEL_TIMEOUT,
+            timeout=VTV_CHANNEL_TIMEOUT if is_relaxed_target else CHANNEL_TIMEOUT,
             user_agent=request_headers["user_agent"],
             referer=request_headers["referer"],
         )
@@ -1094,7 +1099,7 @@ def check_channel(channel):
     if not is_master:
         ok, reason, flags = inspect_media_playlist(fetch)
         if not ok:
-            if is_vtv and fetch.get("ok_net") and fetch.get("code") == 200 and fetch.get("body", "").strip():
+            if is_relaxed_target and fetch.get("ok_net") and fetch.get("code") == 200 and fetch.get("body", "").strip():
                 result["ok"] = True
                 result["all_ok"] = True
                 result["verified_live"] = True
@@ -1757,7 +1762,10 @@ def main():
             continue
 
         is_live = c.get("verified_live") or c.get("relaxed_live")
-        is_vtv_soft = c.get("_soft_pass") and c.get("group") == "VTV"
+        is_vtv_soft = c.get("_soft_pass") and (
+            c.get("group") == "VTV"
+            or (c.get("group") == "Kênh Thiết yếu" and essential_subrank(c) <= 2)
+        )
 
         if is_live or is_vtv_soft:
             seen_android_urls.add(url)
