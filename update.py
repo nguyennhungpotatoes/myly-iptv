@@ -580,11 +580,20 @@ def discover_from_repo(repo_url, workdir, report):
 ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 ATTR_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')")
 HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
+TAG_NOISE_RE = re.compile(
+    r"\s*[\[\(]\s*(?:geo-?blocked|not\s*24/7|offline|backup\s*\d*|server\s*\d*|"
+    r"sd|hd|fhd|full\s*hd|uhd|4k|2k|1080p?|720p?|480p?|360p?|"
+    r"h\.?265|hevc|h\.?264|multi-?audio)\s*[\]\)]",
+    re.IGNORECASE,
+)
 
 
 def clean_channel_name(name):
     text = ATTR_TOKEN_RE.sub(" ", name or "")
+    text = TAG_NOISE_RE.sub(" ", text)
+    text = re.sub(r"\(\s*\)|\[\s*\]", " ", text)
     text = re.sub(r"^[\s,.\-–—]+", "", text)
+    text = re.sub(r"[\s,.\-–—]+$", "", text)
     text = re.sub(r"\s+", " ", text).strip()
     low = text.lower()
     if low.startswith("tvg-") or "group-title=" in low:
@@ -1159,8 +1168,9 @@ def normalize_name(name):
 
 
 def normalize_channel_key_compatible(name):
-    normalized = strip_diacritics(normalize_name(name)).lower()
-    normalized = re.sub(r"\b(?:hd|fhd|full hd|sd|\d{3,4}p)\b", " ", normalized)
+    cleaned = TAG_NOISE_RE.sub(" ", normalize_name(name))
+    normalized = strip_diacritics(cleaned).lower()
+    normalized = re.sub(r"\b(?:hd|fhd|full hd|sd|\d{3,4}p|geo blocked|not 24 7|offline)\b", " ", normalized)
     normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
     return re.sub(r"\s+", " ", normalized).strip()
 
@@ -1374,6 +1384,7 @@ def render_m3u(channels):
         name = clean_field(clean_channel_name(channel["name"]))
         if name.lower().startswith("tvg-") or "group-title=" in name.lower():
             name = clean_channel_name(name)
+        name = re.sub(r"\s*(?:\(\s*\)|\[\s*\])\s*", " ", name).strip()
         group = clean_field(channel.get("group", ""))
         tvg_id = clean_field(channel.get("tvg_id", ""), 80)
         tvg_logo = clean_field(channel.get("tvg_logo", ""), 300).replace('"', "").replace("'", "")
