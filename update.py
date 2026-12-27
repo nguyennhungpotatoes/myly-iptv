@@ -10,7 +10,9 @@ Luồng chạy:
           -> curl kiểm tra từng nguồn -> gộp & khử trùng kênh
   Tầng 2: kiểm tra từng kênh có thật sự phát được trên Android 4.4.4
           (HLS, TLS 1.2, không DRM/fMP4/codec lạ, quét sâu 2 lớp) -> chấm điểm
-  Xuất:   android44.m3u + http-only.m3u + all.m3u
+  Xuất:   android44.m3u (lọc chuẩn Android 4.4.4)
+          http-only.m3u (chỉ link HTTP trong android44.m3u)
+          all.m3u       (bản đầy đủ cho thiết bị đời mới: gồm cả kênh TLS 1.3, fMP4, HEVC/codec mới...)
 
 Chỉ dùng thư viện chuẩn + git + curl. KHÔNG exec/eval code tải từ upstream.
 """
@@ -73,6 +75,18 @@ BLOCK_DOMAINS = [
     "freem3u.xyz",   # thường trả 502 Bad Gateway
     "dethich.pw",    # redirect VieON: .hls.fmp4 tách track + token động
 ]
+
+# Các lý do bị loại CHỈ vì không tương thích Android 4.4.4,
+# nhưng vẫn giữ lại trong all.m3u cho điện thoại / TV đời mới.
+ANDROID44_ONLY_REJECT_REASONS = {
+    "SSL/TLS không hỗ trợ TLS 1.2",
+    "Codec không hỗ trợ",
+    "DRM #EXT-X-KEY",
+    "fMP4",
+    "fMP4/.m4s",
+    "#EXT-X-MAP (fMP4)",
+    "audio track fMP4",
+}
 
 # ── Tham số vận hành ──────────────────────────────────────────────────────
 MAX_SOURCES_TO_PROBE = 120
@@ -939,6 +953,7 @@ def check_channel(channel):
     url = channel["url"]
     result = {
         "ok": False,
+        "all_ok": False,
         "final_url": url,
         "reason": "",
         "score": 0,
@@ -974,6 +989,7 @@ def check_channel(channel):
 
     def soft_keep(reason):
         result["ok"] = True
+        result["all_ok"] = True
         result["soft_pass"] = True
         result["soft_reason"] = reason
         result["final_url"] = url
@@ -982,9 +998,13 @@ def check_channel(channel):
         result["_response_ms"] = 0
         return result
 
-    def die(reason, network=False):
+    def die(reason, network=False, allow_in_all=False):
         result["reason"] = reason
         result["network_failed"] = network
+        if allow_in_all or reason in ANDROID44_ONLY_REJECT_REASONS:
+            result["all_ok"] = True
+            result["final_url"] = url
+            result["score"] = score_channel(base_url, {}, pinned)
         return result
 
     if not pinned and matches_any_domain(base_url, BLOCK_DOMAINS):
@@ -1009,7 +1029,7 @@ def check_channel(channel):
         )
         if soft_pass:
             return soft_keep(reason)
-        return die(reason, network=True)
+        return die(reason, network=True, allow_in_all=(reason in ANDROID44_ONLY_REJECT_REASONS))
 
     if not body.lstrip("\ufeff").strip().startswith("#EXTM3U"):
         return die("Không phải playlist #EXTM3U")
@@ -1025,6 +1045,7 @@ def check_channel(channel):
         if not ok:
             if is_vtv and fetch.get("ok_net") and fetch.get("code") == 200 and fetch.get("body", "").strip():
                 result["ok"] = True
+                result["all_ok"] = True
                 result["verified_live"] = True
                 result["relaxed_live"] = True
                 result["flags"] = flags or {"height": 0}
@@ -1032,8 +1053,9 @@ def check_channel(channel):
                 result["final_url"] = base_url + pipe_suffix
                 result["score"] = score_channel(base_url, result["flags"], pinned)
                 return result
-            return die(reason)
+            return die(reason, allow_in_all=(reason in ANDROID44_ONLY_REJECT_REASONS))
         result["ok"] = True
+        result["all_ok"] = True
         result["flags"] = flags
         result["verified_live"] = True
         result["_response_ms"] = fetch.get("response_ms", 0)
@@ -1045,7 +1067,8 @@ def check_channel(channel):
     variants = parse_master_variants(body)
     usable = [v for v in variants if not variant_looks_bad(v)]
     if not usable:
-        return die("Codec không hỗ trợ" if variants else "Master playlist rỗng")
+        reason = "Codec không hỗ trợ" if variants else "Master playlist rỗng"
+        return die(reason, allow_in_all=(reason == "Codec không hỗ trợ"))
 
     usable.sort(key=variant_priority)
     candidates = usable[:MAX_VARIANTS_PROBE]
@@ -1098,6 +1121,7 @@ def check_channel(channel):
         flags["height"] = variant["height"]
         candidate = {
             "ok": True,
+            "all_ok": True,
             "final_url": target_base + pipe_suffix,
             "flags": flags,
             "score": score_channel(target_base, flags, pinned),
@@ -1117,7 +1141,7 @@ def check_channel(channel):
         return result
     if soft_reason and soft_pass:
         return soft_keep(soft_reason)
-    return die(last_reason)
+    return die(last_reason, allow_in_all=(last_reason in ANDROID44_ONLY_REJECT_REASONS))
 
 
 def score_channel(url, flags, pinned):
@@ -1309,7 +1333,7 @@ def split_primary_and_backups(channels):
         unique_alive = []
         seen_urls = set()
         for item in items:
-            if not (item.get("verified_live") or item.get("_soft_pass") or item.get("relaxed_live")):
+            if not (item.get("verified_live") or item.get("_soft_pass") or item.get("relaxed_live") or item.get("_modern_only")):
                 continue
             url = item.get("url", "").strip()
             if not url or url in seen_urls:
@@ -1481,7 +1505,7 @@ def per_source_rejected(stats, passed_count):
 def main():
     setup_stdout()
     log("=" * 72)
-    log(" myly-iptv — đồng bộ nguồn & lọc kênh cho Android 4.4.4")
+    log(" myly-iptv — đồng bộ nguồn & lọc kênh cho Android 4.4.4 / thiết bị mới")
     log(f" curl: {CURL} | luồng kiểm tra kênh: {MAX_WORKERS}")
     log("=" * 72)
 
@@ -1551,6 +1575,7 @@ def main():
 
     log(f"\n[TẦNG 2] Kiểm tra tương thích Android 4.4.4 ({MAX_WORKERS} luồng) ...")
     passed = []
+    modern_only = []
     reasons = Counter()
     per_source_pass = Counter()
     per_source_fail = Counter()
@@ -1597,6 +1622,14 @@ def main():
                 record(channel, True, "")
                 continue
 
+            if outcome.get("all_ok"):
+                channel["url"] = outcome["final_url"]
+                channel["score"] = outcome["score"]
+                channel["_flags"] = outcome["flags"]
+                channel["_modern_only"] = True
+                channel["_modern_reason"] = outcome["reason"]
+                modern_only.append(channel)
+
             record(channel, False, outcome["reason"])
 
     if soft_passed:
@@ -1605,8 +1638,9 @@ def main():
             log(f"      - {name}: {reason}")
 
     log(f"  · {len(passed)} kênh đạt chuẩn Android 4.4.4 / {len(candidates)} kênh thử")
+    log(f"  · {len(modern_only)} kênh chỉ giữ trong {OUTPUT_ALL} (TLS 1.3 / fMP4 / codec mới)")
 
-    for channel in passed:
+    for channel in passed + modern_only:
         if is_adult_content(channel.get("group"), channel.get("name"), channel.get("url")):
             channel["_adult_filtered"] = True
             continue
@@ -1615,20 +1649,18 @@ def main():
         )
 
     passed = [c for c in passed if not c.get("_adult_filtered")]
-    deduped = dedupe_by_url(passed)
-    primary, backups = split_primary_and_backups(deduped)
-    aggregate_channels = sort_channels(primary + backups)
+    modern_only = [c for c in modern_only if not c.get("_adult_filtered")]
 
-    all_channels = [
-        c for c in aggregate_channels
-        if c.get("verified_live") or c.get("_soft_pass") or c.get("relaxed_live")
-    ]
+    deduped = dedupe_by_url(passed)
+    deduped_all = dedupe_by_url(passed + modern_only)
+    primary_all, backups_all = split_primary_and_backups(deduped_all)
+    all_channels = sort_channels(primary_all + backups_all)
 
     android_primary_keys = set()
     android_candidates = []
     seen_android_urls = set()
 
-    # Sắp xếp theo chất lượng trước khi chọn luồng chính / dự phòng
+    # Sắp xếp theo chất lượng trước khi chọn luồng chính / dự phòng cho Android 4.4.4
     for c in sorted(deduped, key=channel_quality_key, reverse=True):
         url = c.get("url", "").strip()
         if not url or url in seen_android_urls:
@@ -1703,11 +1735,11 @@ def main():
     log("\nBẢNG 1 — PHÂN TÍCH TỪNG NGUỒN ĐẦU VÀO")
     log(render_table1(source_rows))
 
-    log("\nBẢNG 2 — LÝ DO BỊ LOẠI Ở TẦNG KÊNH")
+    log("\nBẢNG 2 — LÝ DO BỊ LOẠI Ở TẦNG KÊNH (Android 4.4.4)")
     log(render_table2(reasons))
 
     log("\nKẾT QUẢ")
-    log(f"  {OUTPUT_ALL}       : {len(all_channels)} kênh (live + soft-pass, khử trùng)")
+    log(f"  {OUTPUT_ALL}       : {len(all_channels)} kênh (gồm cả +{len(modern_only)} kênh TLS 1.3 / fMP4 / codec mới)")
     log(f"  {OUTPUT_MAIN} : {len(android_channels)} kênh (HTTP {http_main} / HTTPS {https_main})")
     log(f"  {OUTPUT_HTTP} : {len(http_only)} kênh")
 
@@ -1749,13 +1781,16 @@ def main():
             ],
         )
     )
-    summary_parts.append("\n## Bảng 2 — Lý do bị loại\n")
+    summary_parts.append("\n## Bảng 2 — Lý do bị loại (Android 4.4.4)\n")
     summary_parts.append(
         md_table(["Lý do", "Số kênh"], [[r, c] for r, c in reasons.most_common()])
         or "| Lý do | Số kênh |\n|---|---|"
     )
     summary_parts.append("\n## Kết quả\n")
-    summary_parts.append(f"- `{OUTPUT_ALL}`: **{len(all_channels)}** kênh (live + soft-pass, khử trùng)")
+    summary_parts.append(
+        f"- `{OUTPUT_ALL}`: **{len(all_channels)}** kênh "
+        f"(gồm cả +{len(modern_only)} kênh TLS 1.3 / fMP4 / codec mới)"
+    )
     summary_parts.append(f"- `{OUTPUT_MAIN}`: **{len(android_channels)}** kênh (HTTP {http_main} / HTTPS {https_main})")
     summary_parts.append(f"- `{OUTPUT_HTTP}`: **{len(http_only)}** kênh")
     write_step_summary("\n".join(summary_parts) + "\n")
