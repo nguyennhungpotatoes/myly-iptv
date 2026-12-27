@@ -1584,24 +1584,6 @@ def main():
                 record(channel, True, "")
                 continue
 
-            # Mở rộng tối đa cho Kênh Dự phòng: giữ cả luồng lỗi mạng tạm thời
-            # (trừ 404/410, lỗi DNS, DRM/fMP4, codec không hỗ trợ, blocklist domain)
-            if outcome.get("network_failed") and not (
-                "404" in outcome["reason"]
-                or "410" in outcome["reason"]
-                or "DNS" in outcome["reason"]
-            ):
-                channel["url"] = outcome["final_url"]
-                channel["score"] = 0
-                channel["_flags"] = {}
-                channel["verified_live"] = False
-                channel["relaxed_live"] = False
-                channel["_response_ms"] = 0
-                channel["_backup_only"] = outcome["reason"]
-                passed.append(channel)
-                record(channel, True, "")
-                continue
-
             record(channel, False, outcome["reason"])
 
     if soft_passed:
@@ -1633,16 +1615,16 @@ def main():
     android_candidates = []
     seen_android_urls = set()
 
-    for c in deduped:
+    # Sắp xếp theo chất lượng trước khi chọn luồng chính / dự phòng
+    for c in sorted(deduped, key=channel_quality_key, reverse=True):
         url = c.get("url", "").strip()
         if not url or url in seen_android_urls:
             continue
 
         is_live = c.get("verified_live") or c.get("relaxed_live")
         is_vtv_soft = c.get("_soft_pass") and c.get("group") == "VTV"
-        is_backup_only = bool(c.get("_backup_only"))
 
-        if (is_live or is_vtv_soft) and not is_backup_only:
+        if is_live or is_vtv_soft:
             seen_android_urls.add(url)
             base_name = clean_field(re.sub(r"\s*\(\d+\)$", "", c.get("name", "")))
             key = normalize_channel_key_compatible(base_name)
@@ -1658,8 +1640,8 @@ def main():
                 item["group"] = GROUP_BACKUP
                 item["name"] = base_name
                 android_candidates.append(item)
-        elif c.get("_soft_pass") or is_backup_only:
-            # Luồng soft-pass chưa lên nhóm chính hoặc luồng lỗi mạng tạm thời
+        elif c.get("_soft_pass"):
+            # Chỉ giữ thêm soft-pass của các kênh VN thiết yếu chưa có ở nhóm chính
             seen_android_urls.add(url)
             item = dict(c)
             item["_sort_group"] = c.get("group", GROUP_FALLBACK)
