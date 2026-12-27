@@ -134,12 +134,12 @@ GROUP_CATEGORIES = [
     ("Kênh Thiết yếu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
     ("Địa phương",           r"\b(?:dia phuong|local|thvl\s*\d*|ptth|thp\s*\d*|drt\s*\d*|thtpct\s*\d*|ntv\s*\d*|ttv\s*\d*|btv\s*\d*|dnrtv\s*\d*|qtv\s*\d*|nbtv\s*\d*)\b"),
     ("HTV & VTC",            r"\b(?:htv|vtc)\b"),
-    ("Giải trí",             r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show|vtvgo|suc khoe|vui ve|sci-?fi)\b"),
+    ("Giải trí",             r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show|vtvgo|suc khoe|vui ve|sci-?fi|shopping|vietshopping)\b"),
     ("Thể thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football|blv|uefa)\b"),
     ("Thiếu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
     ("Khám phá",             r"\b(?:kham pha|tai lieu|discover|discovery|document|documentary|explore|geographic|animal|khoa hoc|nature|history)\b"),
     ("Âm nhạc",              r"\b(?:am nhac|nhac|music|mtv)\b"),
-    ("Quốc tế",              r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
+    ("Quốc tế",              r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world|vietoday|vna\s*tv|vov\s*english|zdf)\b"),
 ]
 GROUP_FALLBACK = "Kênh khác"
 GROUP_BACKUP = "Kênh Dự phòng"
@@ -1584,6 +1584,24 @@ def main():
                 record(channel, True, "")
                 continue
 
+            # Mở rộng tối đa cho Kênh Dự phòng: giữ cả luồng lỗi mạng tạm thời
+            # (trừ 404/410, lỗi DNS, DRM/fMP4, codec không hỗ trợ, blocklist domain)
+            if outcome.get("network_failed") and not (
+                "404" in outcome["reason"]
+                or "410" in outcome["reason"]
+                or "DNS" in outcome["reason"]
+            ):
+                channel["url"] = outcome["final_url"]
+                channel["score"] = 0
+                channel["_flags"] = {}
+                channel["verified_live"] = False
+                channel["relaxed_live"] = False
+                channel["_response_ms"] = 0
+                channel["_backup_only"] = outcome["reason"]
+                passed.append(channel)
+                record(channel, True, "")
+                continue
+
             record(channel, False, outcome["reason"])
 
     if soft_passed:
@@ -1610,12 +1628,58 @@ def main():
         c for c in aggregate_channels
         if c.get("verified_live") or c.get("_soft_pass") or c.get("relaxed_live")
     ]
-    android_candidates = [
-        c for c in primary + backups
-        if c.get("verified_live")
-        or c.get("relaxed_live")
-        or (c.get("_soft_pass") and c.get("group") == "VTV")
-    ]
+
+    android_primary_keys = set()
+    android_candidates = []
+    seen_android_urls = set()
+
+    for c in deduped:
+        url = c.get("url", "").strip()
+        if not url or url in seen_android_urls:
+            continue
+
+        is_live = c.get("verified_live") or c.get("relaxed_live")
+        is_vtv_soft = c.get("_soft_pass") and c.get("group") == "VTV"
+        is_backup_only = bool(c.get("_backup_only"))
+
+        if (is_live or is_vtv_soft) and not is_backup_only:
+            seen_android_urls.add(url)
+            base_name = clean_field(re.sub(r"\s*\(\d+\)$", "", c.get("name", "")))
+            key = normalize_channel_key_compatible(base_name)
+            if key not in android_primary_keys:
+                android_primary_keys.add(key)
+                item = dict(c)
+                item["name"] = base_name
+                android_candidates.append(item)
+            else:
+                # Khác URL nhưng cùng tên -> đưa vào Kênh Dự phòng (giữ lại 100%)
+                item = dict(c)
+                item["_sort_group"] = c.get("group", GROUP_FALLBACK)
+                item["group"] = GROUP_BACKUP
+                item["name"] = base_name
+                android_candidates.append(item)
+        elif c.get("_soft_pass") or is_backup_only:
+            # Luồng soft-pass chưa lên nhóm chính hoặc luồng lỗi mạng tạm thời
+            seen_android_urls.add(url)
+            item = dict(c)
+            item["_sort_group"] = c.get("group", GROUP_FALLBACK)
+            item["group"] = GROUP_BACKUP
+            item["name"] = clean_field(re.sub(r"\s*\(\d+\)$", "", c.get("name", "")))
+            android_candidates.append(item)
+
+    # Đánh số (1), (2)... CHỈ cho những kênh trong Kênh Dự phòng đã có mặt ở nhóm chính
+    backup_counters = Counter()
+    for c in android_candidates:
+        if c.get("group") != GROUP_BACKUP:
+            continue
+        base_name = clean_field(re.sub(r"\s*\(\d+\)$", "", c.get("name", "")))
+        key = normalize_channel_key_compatible(base_name)
+        if key in android_primary_keys:
+            backup_counters[key] += 1
+            c["name"] = f"{base_name} ({backup_counters[key]})"
+        else:
+            c["name"] = base_name
+
     android_channels = sort_channels(android_candidates)
     http_only = [
         c for c in android_channels
