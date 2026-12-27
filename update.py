@@ -644,7 +644,7 @@ def discover_from_repo(repo_url, workdir, report):
 # TẦNG 1B — KIỂM TRA & GỘP KÊNH TỪ NGUỒN
 # ══════════════════════════════════════════════════════════════════════════
 
-ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')')
+ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 ATTR_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')")
 HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
 TAG_NOISE_RE = re.compile(
