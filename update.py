@@ -134,10 +134,10 @@ GROUP_CATEGORIES = [
     ("Kênh Thiết yếu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
     ("Địa phương",           r"\b(?:dia phuong|local|thvl\s*\d*|ptth|thp\s*\d*|drt\s*\d*|thtpct\s*\d*|ntv\s*\d*|ttv\s*\d*|btv\s*\d*|dnrtv\s*\d*|qtv\s*\d*|nbtv\s*\d*)\b"),
     ("HTV & VTC",            r"\b(?:htv|vtc)\b"),
-    ("Giải trí",             r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
-    ("Thể thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
+    ("Giải trí",             r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show|vtvgo|suc khoe|vui ve|sci-?fi)\b"),
+    ("Thể thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football|blv|uefa)\b"),
     ("Thiếu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
-    ("Khám phá",             r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
+    ("Khám phá",             r"\b(?:kham pha|tai lieu|discover|discovery|document|documentary|explore|geographic|animal|khoa hoc|nature|history)\b"),
     ("Âm nhạc",              r"\b(?:am nhac|nhac|music|mtv)\b"),
     ("Quốc tế",              r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
 ]
@@ -199,6 +199,11 @@ VN_SOFT_PASS_RE = re.compile(
 ADULT_CONTENT_RE = re.compile(
     r"(?:xxx|adult|18\s*\+?|porn|porno|sex(?:y|cam)?|erotic|playboy|hustler|"
     r"brazzers|hentai|nsfw|cam4|onlyfans|xhamster|xvideos|redtube|nude|explicit)",
+    re.IGNORECASE,
+)
+
+RADIO_ONLY_RE = re.compile(
+    r"\b(?:fm\s*\d|\d+(?:\.\d+)?\s*mhz|radio|vov\s*[1-6]|phat thanh\s*fm)\b",
     re.IGNORECASE,
 )
 
@@ -579,7 +584,7 @@ HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
 
 def clean_channel_name(name):
     text = ATTR_TOKEN_RE.sub(" ", name or "")
-    text = re.sub(r"^[\s,]+", "", text)
+    text = re.sub(r"^[\s,.\-–—]+", "", text)
     text = re.sub(r"\s+", " ", text).strip()
     low = text.lower()
     if low.startswith("tvg-") or "group-title=" in low:
@@ -645,6 +650,9 @@ def parse_playlist(text):
         if not is_http_url(line.split("|", 1)[0]):
             continue
         if is_adult_content(pending.get("group"), pending.get("name"), line):
+            pending = None
+            continue
+        if RADIO_ONLY_RE.search(f"{pending.get('group', '')} {pending.get('name', '')}"):
             pending = None
             continue
         channel = dict(pending)
@@ -885,7 +893,8 @@ def inspect_media_playlist(fetch):
 
 
 def strip_diacritics(text):
-    nfkd = unicodedata.normalize("NFD", text or "")
+    text = (text or "").replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFD", text)
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
 
@@ -1218,19 +1227,15 @@ def classify_group(name, group="", tvg_id="", url=""):
         re.search(r"\bh[12]\b", text) and re.search(r"\bha\s*noi\b", text)
     )
     sctv = re.search(r"\bsctv\s*\d*\b", text)
-    local_station = bool(LOCAL_STATION_RE.search(text))
-    province = bool(LOCAL_PROVINCE_RE.search(text))
-    local_broadcast_context = bool(re.search(
-        r"\b(?:dai|truyen hinh|phat thanh|ptth|television|tv|radio|h[12]|\d+)\b", text
-    ))
-    major_local = local_station or (province and local_broadcast_context)
     thvl_station = re.search(r"\bthvl\s*[1-4]\b", text)
-    if national or hanoi_htv or sctv or major_local or thvl_station:
+    if national or hanoi_htv or sctv or thvl_station:
         return "Kênh Thiết yếu"
 
     if re.search(r"\b(?:vtc\s*\d*|vtc)\b", text):
         return "HTV & VTC"
 
+    local_station = bool(LOCAL_STATION_RE.search(text))
+    province = bool(LOCAL_PROVINCE_RE.search(text))
     if re.search(r"\b(?:dia phuong|dia dai|dai dia phuong)\b", text) or local_station or province:
         return "Địa phương"
 
@@ -1607,7 +1612,9 @@ def main():
     ]
     android_candidates = [
         c for c in primary + backups
-        if (c.get("verified_live") and not c.get("_soft_pass")) or c.get("relaxed_live")
+        if c.get("verified_live")
+        or c.get("relaxed_live")
+        or (c.get("_soft_pass") and c.get("group") == "VTV")
     ]
     android_channels = sort_channels(android_candidates)
     http_only = [
