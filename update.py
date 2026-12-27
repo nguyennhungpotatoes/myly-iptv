@@ -10,7 +10,7 @@ Luồng chạy:
           -> curl kiểm tra từng nguồn -> gộp & khử trùng kênh
   Tầng 2: kiểm tra từng kênh có thật sự phát được trên Android 4.4.4
           (HLS, TLS 1.2, không DRM/fMP4/codec lạ, quét sâu 2 lớp) -> chấm điểm
-  Xuất:   android44.m3u + http-only.m3u
+  Xuất:   android44.m3u + http-only.m3u + all.m3u
 
 Chỉ dùng thư viện chuẩn + git + curl. KHÔNG exec/eval code tải từ upstream.
 """
@@ -32,21 +32,14 @@ from urllib.parse import urljoin, urlparse
 # KHỐI CẤU HÌNH — chỉnh trực tiếp trên web GitHub, không cần sửa phần dưới
 # ══════════════════════════════════════════════════════════════════════════
 
-# Repo nguồn: mỗi lần chạy sẽ clone --depth 1 và tự phân tích.
 UPSTREAM_REPOS = [
     "https://github.com/khanh71/All-In-One-IPTV.git",
 ]
 
-# FALLBACK_SOURCES: chỉ dùng khi bước tự khám phá rỗng hoặc clone lỗi.
-# Chạy `python update.py` một lần, cuối log in ra khối FALLBACK_SOURCES
-# gợi ý (các nguồn thật sự trả #EXTM3U hợp lệ) — dán vào đây là xong.
 FALLBACK_SOURCES = [
     # "https://raw.githubusercontent.com/.../nguon-that-su-song.m3u",
 ]
 
-# EXTRA_SOURCES: nguồn riêng của bạn, luôn được thêm vào (kể cả khi
-# tự khám phá thành công). Mặc định để playlist đầu ra của khanh71
-# làm lưới an toàn cuối cùng.
 EXTRA_SOURCES = [
     "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u",
     "https://raw.githubusercontent.com/hoiquanclick/hoiquan/refs/heads/main/vip.m3u",
@@ -55,15 +48,10 @@ EXTRA_SOURCES = [
     "https://gist.githubusercontent.com/vietlubu/692041ad78298d5492e8e8da888135d3/raw/3ecad1956e57080acbc97a0262bb3db9cdfd3c2d/IPTV-FPT.m3u",
 ]
 
-# BLOCK_SOURCES: URL hoặc tên miền nguồn cần bỏ qua ngay ở tầng nguồn.
 BLOCK_SOURCES = [
     # "ten-mien-nguon-xau.example",
 ]
 
-# PINNED_CHANNELS: ghim thủ công, cộng +30 điểm và được miễn blocklist.
-# Các kênh này còn được "bảo vệ": nếu lần kiểm tra từ IP nước ngoài của
-# GitHub Actions thất bại (timeout/SSL/HTTP lỗi) thì vẫn được giữ lại,
-# vì chúng vẫn phát tốt từ Việt Nam.
 PINNED_CHANNELS = [
     {
         "name": "VTV2",
@@ -81,23 +69,22 @@ PINNED_CHANNELS = [
     },
 ]
 
-# BLOCK_DOMAINS: tên miền nguồn kênh bị loại ở tầng kênh.
 BLOCK_DOMAINS = [
     "freem3u.xyz",   # thường trả 502 Bad Gateway
     "dethich.pw",    # redirect VieON: .hls.fmp4 tách track + token động
 ]
 
 # ── Tham số vận hành ──────────────────────────────────────────────────────
-MAX_SOURCES_TO_PROBE = 120   # chặn trường hợp repo nguồn có hàng trăm link
-CLONE_TIMEOUT = 30           # giây
-SOURCE_TIMEOUT = 12          # giây, mỗi nguồn
-CHANNEL_TIMEOUT = 8          # giây, mỗi kênh ở tầng 2
-VTV_CHANNEL_TIMEOUT = 12     # VTV được thêm thời gian để giữ đủ kênh còn phản hồi
-CONNECT_TIMEOUT = 5          # giây
-MAX_WORKERS = 12             # luồng kiểm tra kênh
-MAX_STREAMS_PER_NAME = 3     # tối đa 3 luồng live/kênh chuẩn hoá (1 chính + 2 dự phòng)
-MAX_VARIANTS_PROBE = 2       # số variant master playlist đem đi kiểm tra lớp 2
-MAX_BITRATE_OK = 3_500_000   # 3.5 Mbps
+MAX_SOURCES_TO_PROBE = 120
+CLONE_TIMEOUT = 30
+SOURCE_TIMEOUT = 12
+CHANNEL_TIMEOUT = 8
+VTV_CHANNEL_TIMEOUT = 12
+CONNECT_TIMEOUT = 5
+MAX_WORKERS = 12
+MAX_STREAMS_PER_NAME = 5
+MAX_VARIANTS_PROBE = 2
+MAX_BITRATE_OK = 3_500_000
 
 OUTPUT_MAIN = "android44.m3u"
 OUTPUT_HTTP = "http-only.m3u"
@@ -115,7 +102,6 @@ SCAN_EXTS = (".py", ".yml", ".yaml", ".json", ".txt", ".sh")
 PLAYLIST_EXTS = (".m3u", ".m3u8")
 
 # ── Bộ lọc nhiễu ở tầng nguồn ─────────────────────────────────────────────
-# Mỗi rule là (regex, nhãn) — khớp là loại URL khỏi danh sách nguồn.
 NOISE_RULES = [
     (r"api\.github\.com", "github_api"),
     (r"shields\.io", "shield_badge"),
@@ -132,10 +118,8 @@ NOISE_RULES = [
     (r"\.(?:xml|gz|png|jpe?g|webp|svg|md)(?:[?#]|$)", "not_playlist_ext"),
 ]
 
-# Codec không phát được trên giải mã phần cứng của TV Android 4.4.4
 BAD_CODECS = ("hvc1", "hev1", "av01", "vp09", "ac-3", "ec-3", "opus")
 
-# Dấu hiệu DRM / fMP4 (Android 4.4.4 không xử lý được)
 DRM_PATTERNS = [
     (r"#EXT-X-KEY:", "DRM #EXT-X-KEY"),
     (r"\.fmp4", "fMP4"),
@@ -144,20 +128,18 @@ DRM_PATTERNS = [
     (r'#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI="[^"]*\.(?:fmp4|m4s)"', "audio track fMP4"),
 ]
 
-# Nhóm chuẩn hoá (KHÔNG dùng emoji — KitKat thiếu font emoji sẽ ra ô vuông).
-# Tên nhóm là tiếng Việt có dấu, KHÔNG số thứ tự; thứ tự hiển thị do GROUP_RANKS quyết định.
-# So khớp trên text đã bỏ dấu (strip_diacritics) + lowercase, nên pattern chỉ cần ASCII.
+# Nhóm chuẩn hoá (KHÔNG dùng emoji, KHÔNG số thứ tự).
 GROUP_CATEGORIES = [
     ("VTV",                  r"\bvtv\s*(?:[1-9](?:\s*(?:tay nam bo|tay nguyen))?|can\s*tho)\b"),
     ("Kênh Thiết yếu",       r"\b(?:qpvn|antv|quoc hoi|nhan dan|vnews|ttxvn|thiet yeu)\b"),
     ("Địa phương",           r"\b(?:dia phuong|local|thvl\s*\d*|ptth|thp\s*\d*|drt\s*\d*|thtpct\s*\d*|ntv\s*\d*|ttv\s*\d*|btv\s*\d*|dnrtv\s*\d*|qtv\s*\d*|nbtv\s*\d*)\b"),
     ("HTV & VTC",            r"\b(?:htv|vtc)\b"),
-    ("Phim & Giải trí",      r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
+    ("Giải trí",             r"\b(?:phim|giai tri|movie|cinema|entertainment|series|show)\b"),
     ("Thể thao",             r"\b(?:the thao|sport|euro|world cup|bong da|football)\b"),
     ("Thiếu nhi",            r"\b(?:thieu nhi|kid|kids|cartoon|hoat hinh|anime)\b"),
-    ("Khám phá & Tài liệu",  r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
+    ("Khám phá",             r"\b(?:kham pha|tai lieu|discover|discovery|document|geographic|animal|khoa hoc|nature|history)\b"),
     ("Âm nhạc",              r"\b(?:am nhac|nhac|music|mtv)\b"),
-    ("Tin tức & Quốc tế",    r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
+    ("Quốc tế",              r"\b(?:tin tuc|news|quoc te|international|cnn|bbc|aljazeera|thoi su|world)\b"),
 ]
 GROUP_FALLBACK = "Kênh khác"
 GROUP_BACKUP = "Kênh Dự phòng"
@@ -165,26 +147,23 @@ GROUP_RANKS = {name: rank for rank, (name, _pattern) in enumerate(GROUP_CATEGORI
 GROUP_RANKS[GROUP_FALLBACK] = len(GROUP_CATEGORIES)
 GROUP_RANKS[GROUP_BACKUP] = len(GROUP_CATEGORIES) + 1
 
-# Mã đài địa phương VN cần ranh giới từ (\b) — tránh nhầm chuỗi con như
-# "TH", "NA", "LA", "HT", "BT" nằm giữa từ của kênh nước ngoài.
 LOCAL_STATION_CODES = (
     "THVL", "THP", "DRT", "THTPCT", "NTV", "TTV", "BTV", "DNRTV", "QTV",
     "NBTV", "HANOITV", "PTTH",
 )
 
-# Tỉnh/thành phố cho nhóm Địa phương (so khớp đã bỏ dấu + \b).
 LOCAL_PROVINCES = (
     "ha noi", "hai phong", "da nang", "can tho", "nghe an", "thanh hoa",
     "binh duong", "dong nai", "quang ninh", "ninh binh", "vinh long",
     "an giang", "bac lieu", "bac kan", "bac giang", "bac ninh", "ben tre",
-    "binh dinh", "binh phuoc", "binh thuan", "ca mau", "can tho", "cao bang",
+    "binh dinh", "binh phuoc", "binh thuan", "ca mau", "cao bang",
     "dien bien", "dong thap", "gia lai", "ha giang", "ha tinh", "hai duong",
     "hau giang", "hoa binh", "hung yen", "khanh hoa", "kien giang",
     "kon tum", "lai chau", "lam dong", "lang son", "lao cai", "long an",
-    "nam dinh", "nghe an", "ninh thuan", "phu tho", "phu yen", "quang binh",
+    "nam dinh", "ninh thuan", "phu tho", "phu yen", "quang binh",
     "quang nam", "quang ngai", "quang tri", "soc trang", "son la", "tay ninh",
     "thai binh", "thai nguyen", "thua thien hue", "tien giang", "tra vinh",
-    "tuyen quang", "vinh long", "yen bai", "ho chi minh", "ha noi",
+    "tuyen quang", "yen bai", "ho chi minh",
 )
 MAJOR_LOCAL_PROVINCES = {
     "ha noi", "hai phong", "da nang", "can tho", "nghe an", "thanh hoa",
@@ -198,7 +177,6 @@ LOCAL_STATION_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Sắp xếp trong nhóm Kênh Thiết yếu: QPVN/ANTV/Quốc hội -> HN/HTV -> SCTV -> địa phương lớn
 ESSENTIAL_ORDER_RE = [
     (re.compile(r"\b(?:qpvn|antv|nhan dan|vnews|ttxvn|quoc hoi)\b"), 0),
     (re.compile(r"\b(?:hanoitv|htv)\s*\d*\b"), 1),
@@ -218,22 +196,12 @@ VN_SOFT_PASS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Lọc tuyệt đối nội dung người lớn ở ngay bước parse, trước mọi probe/output.
 ADULT_CONTENT_RE = re.compile(
     r"(?:xxx|adult|18\s*\+?|porn|porno|sex(?:y|cam)?|erotic|playboy|hustler|"
     r"brazzers|hentai|nsfw|cam4|onlyfans|xhamster|xvideos|redtube|nude|explicit)",
     re.IGNORECASE,
 )
 
-# Kênh VN thiết yếu: chỉ coi là chết thật khi 404/410 hoặc lỗi DNS.
-# 403/451/timeout/SSL từ IP nước ngoài của GitHub Actions -> soft-pass giữ lại.
-# Chỉ chặn biên đầu (khớp cả VTV1, HTV7, VTVCab, SCTV3...).
-VN_SOFT_PASS_RE = re.compile(
-    r"(?<![a-z0-9])(?:vtv|htv|vtc|antv|qpvn|quoc\s*hoi|thvl|sctv)",
-    re.IGNORECASE,
-)
-
-# Mã lỗi curl -> nhóm lý do
 CURL_SSL_ERRORS = {35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 83, 90, 91}
 CURL_TIMEOUT_ERRORS = {28}
 CURL_DNS_ERRORS = {6}
@@ -249,7 +217,6 @@ VTV_CHANNEL_RE = re.compile(
 # ══════════════════════════════════════════════════════════════════════════
 
 def setup_stdout():
-    """Tránh UnicodeEncodeError khi console Windows dùng bảng mã cũ."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -262,7 +229,6 @@ def log(msg=""):
 
 
 def run_cmd(cmd, timeout=30, env=None):
-    """Chạy lệnh, trả (stdout, stderr, returncode). Không bao giờ raise."""
     try:
         proc = subprocess.run(
             cmd,
@@ -278,12 +244,11 @@ def run_cmd(cmd, timeout=30, env=None):
         return "", "TIMEOUT", -1
     except FileNotFoundError as exc:
         return "", f"NOT_FOUND: {exc}", -2
-    except Exception as exc:  # noqa: BLE001 - không để lỗi lặt vặt làm chết job
+    except Exception as exc:
         return "", str(exc), -3
 
 
 def read_text(path):
-    """Đọc UTF-8 có BOM, thay ký tự lỗi — không vỡ tiếng Việt."""
     try:
         with open(path, "r", encoding="utf-8-sig", errors="replace") as handle:
             return handle.read()
@@ -296,12 +261,6 @@ def read_text(path):
 # ══════════════════════════════════════════════════════════════════════════
 
 def curl_fetch(url, timeout=CHANNEL_TIMEOUT, user_agent=None, referer=None):
-    """
-    Tải URL bằng curl, body ghi ra file tạm (đã giải nén nhờ --compressed).
-    user_agent/referer: giữ nguyên UA/Referer từ nguồn kênh nếu có.
-
-    Trả dict: ok_net, code, effective_url, body, curl_code, err_msg.
-    """
     fd, tmp_path = tempfile.mkstemp(suffix=".tmp")
     os.close(fd)
     try:
@@ -353,7 +312,6 @@ def curl_fetch(url, timeout=CHANNEL_TIMEOUT, user_agent=None, referer=None):
 
 
 def curl_error_reason(fetch):
-    """Dịch mã lỗi curl sang nhóm lý do đọc được."""
     rc = fetch["curl_code"]
     if rc in CURL_SSL_ERRORS:
         return "SSL/TLS không hỗ trợ TLS 1.2"
@@ -371,16 +329,12 @@ def curl_error_reason(fetch):
 # ══════════════════════════════════════════════════════════════════════════
 
 def is_noise_url(url):
-    """True nếu URL không thể là playlist nguồn (ảnh, badge, EPG, repo...)."""
     low = url.lower()
     for pattern, _label in NOISE_RULES:
         if re.search(pattern, low):
             return True
-    # github.com nhưng không phải raw.githubusercontent.com
     if "github.com" in low and "raw.githubusercontent.com" not in low:
         return True
-    # Chỉ có scheme + host (ví dụ biến BASE = "https://raw.githubusercontent.com")
-    # -> không phải playlist
     parsed = urlparse(url)
     if not parsed.path.strip("/") and not parsed.query:
         return True
@@ -400,9 +354,7 @@ def matches_any_domain(url, domains):
         return False
     for item in domains:
         needle = (item or "").strip().lower()
-        if not needle:
-            continue
-        if needle in host:
+        if needle and needle in host:
             return True
     return False
 
@@ -411,9 +363,7 @@ def matches_any_source(url, blocked_sources):
     low = url.lower()
     for item in blocked_sources:
         needle = (item or "").strip().lower()
-        if not needle:
-            continue
-        if needle in low:
+        if needle and needle in low:
             return True
     return False
 
@@ -426,10 +376,6 @@ URL_RE = re.compile(r"https?://[^\s\"'<>()\][,;]+", re.IGNORECASE)
 
 
 def _fold_py_node(node, names, depth=0):
-    """
-    Cố gắng "gấp" một biểu thức Python thành chuỗi, KHÔNG thực thi code.
-    Chỉ xử lý hằng chuỗi, phép cộng chuỗi và tên biến đã biết ở module level.
-    """
     if depth > 8:
         return None
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -460,18 +406,30 @@ def _fold_py_node(node, names, depth=0):
     return None
 
 
+def _is_commented_line(line, url):
+    stripped = line.strip()
+    if stripped.startswith("#") or stripped.startswith("//"):
+        return True
+    position = line.find(url)
+    if position < 0:
+        return False
+    prefix = line[:position]
+    in_quotes = False
+    for char in prefix:
+        if char in "\"'":
+            in_quotes = not in_quotes
+        elif char == "#" and not in_quotes:
+            return True
+    return False
+
+
 def extract_urls_from_python(code, rel_path):
-    """
-    Trích URL trong file .py: hằng chuỗi, list/tuple/dict chuỗi và biến nối chuỗi.
-    Chỉ đọc tĩnh bằng ast — tuyệt đối không import/exec file của upstream.
-    """
-    found = []  # (url, is_active, file)
+    found = []
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError):
         return found
 
-    # Thu thập biến module-level: NAME = "chuỗi"
     names = {}
     for node in tree.body:
         targets = []
@@ -489,65 +447,32 @@ def extract_urls_from_python(code, rel_path):
             for name in targets:
                 names[name] = folded
 
-    def walk_urls(node):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            for match in URL_RE.findall(node.value):
-                found.append(match)
+            found.extend(URL_RE.findall(node.value))
         elif isinstance(node, (ast.BinOp, ast.JoinedStr)):
             folded = _fold_py_node(node, names)
             if folded is not None:
-                for match in URL_RE.findall(folded):
-                    found.append(match)
+                found.extend(URL_RE.findall(folded))
 
-    for node in ast.walk(tree):
-        walk_urls(node)
-
-    # Gộp theo thứ tự xuất hiện, đánh dấu active (không nằm trong comment)
     lines = code.splitlines()
     result = []
     seen = set()
     for url in found:
-        if url in seen:
+        if url in seen or is_noise_url(url):
             continue
         seen.add(url)
-        if is_noise_url(url):
-            continue
         hosts = [ln for ln in lines if url in ln]
         commented = bool(hosts) and all(_is_commented_line(ln, url) for ln in hosts)
         result.append((url, not commented, rel_path))
     return result
 
 
-def _is_commented_line(line, url):
-    """
-    Dòng chứa URL có bị comment không? Xét cả comment đầu dòng lẫn comment cuối dòng
-    (ví dụ `SOURCES = [...]  # "https://..."` ).
-    """
-    stripped = line.strip()
-    if stripped.startswith("#") or stripped.startswith("//"):
-        return True
-    position = line.find(url)
-    if position < 0:
-        return False
-    prefix = line[:position]
-    in_quotes = False
-    for char in prefix:
-        if char in "\"'":
-            in_quotes = not in_quotes
-        elif char == "#" and not in_quotes:
-            return True
-    return False
-
-
 def extract_urls_from_text_generic(code, rel_path):
-    """Trích URL trong file text thường, phân biệt dòng đang bật / bị comment."""
     result = []
     seen = set()
     for line in code.splitlines():
-        found = URL_RE.findall(line)
-        if not found:
-            continue
-        for url in found:
+        for url in URL_RE.findall(line):
             if is_noise_url(url):
                 continue
             is_comment = _is_commented_line(line, url)
@@ -560,10 +485,6 @@ def extract_urls_from_text_generic(code, rel_path):
 
 
 def extract_sources_from_m3u_header(text, rel_path):
-    """
-    Với file .m3u/.m3u8 của upstream: CHỈ đọc dòng header #EXTM3U-SOURCE:,
-    tuyệt đối không cào URL kênh lẻ bên trong file đầu ra.
-    """
     result = []
     for line in text.splitlines():
         stripped = line.strip()
@@ -571,17 +492,12 @@ def extract_sources_from_m3u_header(text, rel_path):
             continue
         payload = stripped.split(":", 1)[1] if ":" in stripped else ""
         for url in URL_RE.findall(payload):
-            if is_noise_url(url):
-                continue
-            result.append((url, True, rel_path))
+            if not is_noise_url(url):
+                result.append((url, True, rel_path))
     return result
 
 
 def discover_from_repo(repo_url, workdir, report):
-    """
-    Clone --depth 1 và quét tĩnh toàn bộ file để tìm URL nguồn.
-    Trả list dict: {url, active(bool), file}.
-    """
     if not repo_url.lower().endswith(".git"):
         repo_url = repo_url.rstrip("/") + ".git"
     clone_dir = Path(workdir) / ("upstream_" + re.sub(r"\W+", "_", repo_url)[-40:])
@@ -591,7 +507,7 @@ def discover_from_repo(repo_url, workdir, report):
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_ASKPASS"] = "echo"
     stdout, stderr, rc = run_cmd(
-        [  # noqa: E501
+        [
             "git", "-c", "credential.helper=", "clone", "--depth", "1",
             "--single-branch", repo_url, str(clone_dir),
         ],
@@ -619,10 +535,8 @@ def discover_from_repo(repo_url, workdir, report):
         rel = str(path.relative_to(clone_dir)).replace("\\", "/")
 
         if suffix == ".py":
-            # ast = nguồn chính (chính xác, không dính URL trong comment)
             python_hits = extract_urls_from_python(text, rel)
             found.extend(python_hits)
-            # regex bổ sung phần bị comment (ast bỏ qua comment)
             ast_urls = {url for url, _a, _f in python_hits}
             for url, active, rel_path in extract_urls_from_text_generic(text, rel):
                 if url in ast_urls or active:
@@ -633,12 +547,9 @@ def discover_from_repo(repo_url, workdir, report):
         else:
             found.extend(extract_urls_from_text_generic(text, rel))
 
-    # Gom theo URL: 1 URL có thể xuất hiện ở nhiều file, active thắng comment
     merged = {}
     for url, active, rel_path in found:
-        entry = merged.setdefault(
-            url, {"url": url, "active": False, "files": []}
-        )
+        entry = merged.setdefault(url, {"url": url, "active": False, "files": []})
         entry["active"] = entry["active"] or active
         if rel_path not in entry["files"]:
             entry["files"].append(rel_path)
@@ -662,43 +573,27 @@ def discover_from_repo(repo_url, workdir, report):
 # ══════════════════════════════════════════════════════════════════════════
 
 ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
-# Cặp thuộc tính hoàn chỉnh (nháy đơn hoặc kép) dùng để bóc khỏi tên kênh,
-# ví dụ: tvg-id='vtvcab2hd' group-title='VTVCAB' catchup='append'
 ATTR_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\s*=\s*(?:\"[^\"]*\"|'[^']*')")
+HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
 
 
 def clean_channel_name(name):
-    """
-    Bóc sạch thuộc tính M3U (cả '...' lẫn "...") khỏi tên kênh.
-    Xử lý cả dạng lỗi thực tế trên TV: tên kênh bị dính cả chuỗi
-    `tvg-id='...' group-title='VTVCAB' catchup='append' ..., Tên thật`.
-    """
     text = ATTR_TOKEN_RE.sub(" ", name or "")
     text = re.sub(r"^[\s,]+", "", text)
     text = re.sub(r"\s+", " ", text).strip()
-    # An toàn cuối: nếu vẫn còn dấu hiệu thuộc tính, lấy phần sau dấu phẩy cuối
     low = text.lower()
     if low.startswith("tvg-") or "group-title=" in low:
         if "," in text:
             text = text.rsplit(",", 1)[1].strip()
     return text
-# Thuộc tính HLS thật: RESOLUTION/BANDWIDTH không có ngoặc kép,
-# còn CODECS="a,b" có dấu phẩy bên trong ngoặc kép.
-HLS_ATTR_RE = re.compile(r'([A-Za-z0-9-]+)\s*=\s*(?:"([^"]*)"|([^,]*))')
 
 
 def is_http_url(url):
-    """Chặn file:, javascript:, rtmp:, udp: ... — chỉ nhận http/https."""
     return (url or "").strip().lower().startswith(("http://", "https://"))
 
 
 def parse_extinf(line):
-    """
-    Tách #EXTINF: thành các trường. Dấu phẩy bên trong ngoặc kép LẪN nháy đơn
-    (ví dụ tvg-name="A, B" hay tvg-name='A, B') không được cắt nhầm.
-    """
     body = line.split(":", 1)[1] if ":" in line else line
-    # Tìm dấu phẩy đầu tiên nằm NGOÀI cặp nháy ('...' hoặc "...") -> ranh giới tên kênh
     quote_char = ""
     split_at = -1
     for idx, char in enumerate(body):
@@ -715,7 +610,6 @@ def parse_extinf(line):
     else:
         head, name = body, ""
 
-    # ATTR_RE hỗ trợ cả nháy kép lẫn nháy đơn: key="v" hoặc key='v'
     attrs = {}
     for match in ATTR_RE.finditer(head):
         key = match.group(1).lower()
@@ -730,13 +624,11 @@ def parse_extinf(line):
 
 
 def is_adult_content(*values):
-    """True nếu group, tên hoặc URL chứa dấu hiệu nội dung người lớn."""
     text = " ".join(str(value or "") for value in values)
     return bool(ADULT_CONTENT_RE.search(text))
 
 
 def parse_playlist(text):
-    """Parse playlist và loại nội dung 18+ ngay khi đọc đầu vào."""
     channels = []
     pending = None
     for raw_line in text.splitlines():
@@ -763,10 +655,6 @@ def parse_playlist(text):
 
 
 def probe_source(entry):
-    """
-    Tải một nguồn, xác nhận HTTP < 400 và body bắt đầu bằng #EXTM3U.
-    Trả dict thống kê kèm danh sách kênh thô.
-    """
     url = entry["url"]
     stats = {
         "url": url,
@@ -806,28 +694,20 @@ def probe_source(entry):
 
 
 def build_source_list(discovered, clone_ok):
-    """
-    Gộp nguồn: tự khám phá + EXTRA_SOURCES. FALLBACK chỉ khi khám phá rỗng/lỗi.
-    Trả (list entry, ghi chú).
-    """
     entries = []
     seen = set()
 
     def push(url, origin, files):
         clean = url.strip()
-        if not clean or clean in seen:
-            return
-        if matches_any_source(clean, BLOCK_SOURCES):
+        if not clean or clean in seen or matches_any_source(clean, BLOCK_SOURCES):
             return
         seen.add(clean)
         entries.append({"url": clean, "origin": origin, "files": files})
 
     for item in discovered:
-        origin = "active" if item["active"] else "commented"
-        push(item["url"], origin, item["files"])
+        push(item["url"], "active" if item["active"] else "commented", item["files"])
 
     discovered_count = len(entries)
-
     for url in EXTRA_SOURCES:
         push(url, "extra", ["EXTRA_SOURCES"])
 
@@ -839,8 +719,6 @@ def build_source_list(discovered, clone_ok):
     else:
         notes.append(f"Tự khám phá {discovered_count} nguồn -> không cần FALLBACK_SOURCES")
 
-    # Ưu tiên probe URL trông giống playlist trước, và giữ nguồn "extra"
-    # (lưới an toàn) phía trên nguồn bị comment để không bị cắt khi vượt hạn mức
     def sort_key(item):
         low = item["url"].lower()
         playlist_like = 0 if (low.endswith(".m3u") or low.endswith(".m3u8")) else 1
@@ -865,15 +743,9 @@ def build_source_list(discovered, clone_ok):
 # ══════════════════════════════════════════════════════════════════════════
 
 def has_dynamic_token(url):
-    """
-    URL có token/timestamp động (hết hạn theo thời gian) không?
-    Nếu có, phải giữ URL gốc thay vì URL sau redirect.
-    """
     parsed = urlparse(url)
-    # chuỗi timestamp 10–13 chữ số trong đường dẫn
     if re.search(r"\d{10,13}", parsed.path):
         return True
-
     token_keys = {
         "token", "access_token", "exp", "expires", "expire", "validfrom", "validto",
         "sig", "signature", "auth", "authorization", "hms", "wstime", "key",
@@ -883,12 +755,10 @@ def has_dynamic_token(url):
         key = pair.split("=")[0].strip().lower()
         if key and key in token_keys:
             return True
-        # khoá dạng "token_abc" / "exp-ts" cũng là token động
         for separator in ("_", "-", "."):
             head = key.split(separator)[0]
             if head in token_keys and head != key:
                 return True
-
     low = url.lower()
     for marker in ("token=", "wstime=", "hms=", "/token/", "expires=", "&sig=", "?sig="):
         if marker in low:
@@ -897,7 +767,6 @@ def has_dynamic_token(url):
 
 
 def parse_hls_attrs(text):
-    """Parse chuỗi thuộc tính HLS: có ngoặc kép lẫn không ngoặc kép."""
     attrs = {}
     for match in HLS_ATTR_RE.finditer(text):
         key = match.group(1).upper()
@@ -907,14 +776,12 @@ def parse_hls_attrs(text):
 
 
 def parse_master_variants(body):
-    """Tách các variant trong master playlist."""
     variants = []
     lines = body.splitlines()
     for idx, line in enumerate(lines):
         if not line.upper().startswith("#EXT-X-STREAM-INF:"):
             continue
         attrs = parse_hls_attrs(line.split(":", 1)[1])
-
         uri = ""
         for next_line in lines[idx + 1:]:
             candidate = next_line.strip()
@@ -952,16 +819,10 @@ def parse_master_variants(body):
 
 
 def variant_looks_bad(variant):
-    """Variant có codec TV cũ không giải được?"""
-    codecs = variant["codecs"]
-    return any(bad in codecs for bad in BAD_CODECS)
+    return any(bad in variant["codecs"] for bad in BAD_CODECS)
 
 
 def variant_priority(variant):
-    """
-    Ưu tiên 480p–720p dưới 3.5 Mbps, rồi 480p–720p bất kỳ bitrate,
-    rồi <480p, cuối cùng là >720p / không rõ độ phân giải.
-    """
     height = variant["height"]
     bandwidth = variant["bandwidth"]
     if 480 <= height <= 720:
@@ -978,14 +839,11 @@ AUDIO_ONLY_EXTS = (".aac", ".mp3", ".m4a", ".ac3")
 
 
 def media_segments(body):
-    """Danh sách dòng phân đoạn (không phải thẻ) trong media playlist."""
-    segments = []
-    for line in body.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        segments.append(stripped)
-    return segments
+    return [
+        line.strip()
+        for line in body.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
 
 
 def segments_are_ts(segments):
@@ -995,7 +853,6 @@ def segments_are_ts(segments):
 
 
 def segments_are_audio_only(segments):
-    """Playlist chỉ có phân đoạn âm thanh — vô dụng trên TV."""
     return bool(segments) and all(
         urlparse(seg).path.lower().endswith(AUDIO_ONLY_EXTS) for seg in segments
     )
@@ -1007,10 +864,6 @@ def hls_version(body):
 
 
 def inspect_media_playlist(fetch):
-    """
-    Kiểm tra tầng media playlist.
-    Trả (ok, reason, flags) với flags = {"ts": bool, "hls_version": int, "segments": int}
-    """
     body = fetch["body"]
     for pattern, label in DRM_PATTERNS:
         if re.search(pattern, body, re.IGNORECASE):
@@ -1032,23 +885,16 @@ def inspect_media_playlist(fetch):
 
 
 def strip_diacritics(text):
-    """'VTV & Thiết yếu' -> 'VTV & Thiet yeu' — dùng cho so khớp không dấu."""
     nfkd = unicodedata.normalize("NFD", text or "")
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
 
 def is_vn_essential(name, group=""):
-    """Kênh VN thiết yếu: VTV/HTV/VTC/ANTV/QPVN/Quốc hội/THVL/SCTV..."""
     text = strip_diacritics(f"{name} {group}").lower()
     return bool(VN_SOFT_PASS_RE.search(text))
 
 
 def is_fatal_fetch(fetch):
-    """
-    Chỉ 404/410 hoặc lỗi DNS mới là bằng chứng kênh chết thật.
-    403/451/timeout/SSL... từ IP nước ngoài của GitHub Actions có thể chỉ
-    là geo-block — không đủ cơ sở để loại kênh.
-    """
     if fetch["code"] in (404, 410):
         return True
     if fetch["curl_code"] in CURL_DNS_ERRORS:
@@ -1057,11 +903,6 @@ def is_fatal_fetch(fetch):
 
 
 def split_pipe_options(url):
-    """
-    Tách đuôi kiểu VLC (|User-Agent=...|Referer=...) khỏi URL kênh.
-    Trả (base_url, pipe_suffix, options). Suffix được GIỮ NGUYÊN để ghi lại
-    vào M3U đúng như nguồn phát; khi kiểm tra dùng base_url kèm header.
-    """
     if "|" not in url:
         return url, "", {}
     idx = url.find("|")
@@ -1075,12 +916,6 @@ def split_pipe_options(url):
 
 
 def check_channel(channel):
-    """
-    Kiểm tra một kênh có phát được trên Android 4.4.4 không.
-
-    Trả dict: ok, final_url, reason, score, flags, network_failed
-    (kèm soft_pass/soft_reason nếu được giữ lại nhờ whitelist VN).
-    """
     url = channel["url"]
     result = {
         "ok": False,
@@ -1092,12 +927,12 @@ def check_channel(channel):
         "soft_pass": False,
         "soft_reason": "",
         "verified_live": False,
+        "relaxed_live": False,
         "_response_ms": 0,
     }
 
     pinned = channel.get("pinned", False)
     base_url, pipe_suffix, pipe_opts = split_pipe_options(url)
-    # Kênh ghim hoặc kênh VN thiết yếu: chỉ 404/410/DNS mới giết được
     soft_pass = pinned or is_vn_essential(channel.get("name", ""), channel.get("group", ""))
     is_vtv = bool(VTV_CHANNEL_RE.search(strip_diacritics(channel.get("name", ""))))
 
@@ -1118,11 +953,10 @@ def check_channel(channel):
         return fetched
 
     def soft_keep(reason):
-        """Giữ kênh VN khi không xác minh được (geo-block/timeout từ IP nước ngoài)."""
         result["ok"] = True
         result["soft_pass"] = True
         result["soft_reason"] = reason
-        result["final_url"] = url  # giữ nguyên URL + UA/Referer gốc khi ghi M3U
+        result["final_url"] = url
         result["flags"] = {}
         result["score"] = score_channel(base_url, {}, pinned)
         result["_response_ms"] = 0
@@ -1133,11 +967,9 @@ def check_channel(channel):
         result["network_failed"] = network
         return result
 
-    # 1. Blocklist theo tên miền (dựa trên URL gốc, bỏ đuôi pipe; trừ kênh ghim)
     if not pinned and matches_any_domain(base_url, BLOCK_DOMAINS):
         return die("Blocklist domain")
 
-    # 2. Tải lớp 1 (dùng UA/Referer lấy từ nguồn nếu có)
     fetch = do_fetch(base_url)
     ok_net = fetch["ok_net"]
     code = fetch["code"]
@@ -1171,7 +1003,6 @@ def check_channel(channel):
     if not is_master:
         ok, reason, flags = inspect_media_playlist(fetch)
         if not ok:
-            # VTV được giữ nếu URL trả playlist nhưng không đạt tiêu chí cứng.
             if is_vtv and fetch.get("ok_net") and fetch.get("code") == 200 and fetch.get("body", "").strip():
                 result["ok"] = True
                 result["verified_live"] = True
@@ -1191,7 +1022,6 @@ def check_channel(channel):
         result["score"] = score_channel(target_base, flags, pinned)
         return result
 
-    # ── Master playlist: chọn variant rồi quét lớp 2 ──────────────────────
     variants = parse_master_variants(body)
     usable = [v for v in variants if not variant_looks_bad(v)]
     if not usable:
@@ -1252,6 +1082,7 @@ def check_channel(channel):
             "flags": flags,
             "score": score_channel(target_base, flags, pinned),
             "verified_live": True,
+            "relaxed_live": False,
             "_response_ms": child.get("response_ms", fetch.get("response_ms", 0)),
         }
 
@@ -1270,22 +1101,21 @@ def check_channel(channel):
 
 
 def score_channel(url, flags, pinned):
-    """Chấm điểm ưu tiên phát lại ổn định trên Android 4.4.4."""
     score = 0
     if pinned:
         score += 30
     if url.lower().startswith("http://"):
-        score += 40      # không phải làm TLS handshake -> nhẹ hơn nhiều trên TV cũ
+        score += 40
     else:
         score += 15
     if flags.get("ts"):
-        score += 20      # MPEG-TS: giải mã cứng ổn định nhất trên API 19
+        score += 20
     if flags.get("hls_version") in (3, 4):
         score += 10
     height = flags.get("height", 0)
     if height:
         if 480 <= height <= 720:
-            score += 12   # điểm ngọt cho màn 1366x768 của Asanzo 32E800
+            score += 12
         elif height < 480:
             score += 10
     return score
@@ -1302,10 +1132,6 @@ NAME_SUFFIX_RE = re.compile(
 
 
 def clean_field(value, max_len=160):
-    """
-    Loại ký tự điều khiển, bỏ dấu ngoặc kép (làm vỡ cú pháp thuộc tính .m3u)
-    và cắt độ dài cho an toàn khi ghi playlist.
-    """
     text = (value or "").replace("\r", " ").replace("\n", " ").strip()
     text = re.sub(r"[\x00-\x1f\x7f]", "", text)
     text = text.replace('"', "'")
@@ -1313,9 +1139,8 @@ def clean_field(value, max_len=160):
 
 
 def normalize_name(name):
-    """Tên kênh chuẩn hoá: bỏ hậu tố chất lượng và Backup/Server."""
     base = clean_channel_name(clean_field(name))
-    base = re.sub(r"\s*\((?:backup\s*\d+|server\s*\d+)\)$", "", base, flags=re.IGNORECASE)
+    base = re.sub(r"\s*\((?:backup\s*\d+|server\s*\d+|\d+)\)$", "", base, flags=re.IGNORECASE)
     previous = None
     while previous != base:
         previous = base
@@ -1325,7 +1150,6 @@ def normalize_name(name):
 
 
 def normalize_channel_key_compatible(name):
-    """Khóa so trùng bảo toàn số kênh và biến thể vùng miền."""
     normalized = strip_diacritics(normalize_name(name)).lower()
     normalized = re.sub(r"\b(?:hd|fhd|full hd|sd|\d{3,4}p)\b", " ", normalized)
     normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
@@ -1333,12 +1157,10 @@ def normalize_channel_key_compatible(name):
 
 
 def same_channel_identity(left_name, right_name):
-    """Không gộp hai kênh khác số hoặc vùng miền."""
     return normalize_channel_key_compatible(left_name) == normalize_channel_key_compatible(right_name)
 
 
 def is_local_vietnamese_channel(name, group="", tvg_id="", url=""):
-    """Nhận diện kênh VN/địa phương theo mã hoặc tên tỉnh có ranh giới từ."""
     text = strip_diacritics(f"{name} {group} {tvg_id} {url}").lower()
     if LOCAL_STATION_RE.search(text):
         return True
@@ -1352,8 +1174,6 @@ def is_local_vietnamese_channel(name, group="", tvg_id="", url=""):
 
 
 def is_vietnamese_channel(channel):
-    """Ưu tiên kênh Việt trong cùng nhóm, không dùng substring mã ngắn."""
-    text = strip_diacritics(" ".join(str(channel.get(k, "")) for k in ("name", "group", "tvg_id"))).lower()
     if VN_NAME_RE.search(channel.get("name", "")):
         return True
     if re.search(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", channel.get("name", ""), re.IGNORECASE):
@@ -1361,8 +1181,25 @@ def is_vietnamese_channel(channel):
     return is_local_vietnamese_channel(channel.get("name", ""), channel.get("group", ""), channel.get("tvg_id", ""))
 
 
+def vtv_subrank(name):
+    """Ép thứ tự VTV chuẩn: VTV1 -> VTV9 -> VTV Cần Thơ."""
+    low = strip_diacritics(name or "").lower()
+    m = re.search(r"\bvtv\s*([1-9])\b", low)
+    if m:
+        num = int(m.group(1))
+        if num == 5:
+            if "tay nam bo" in low:
+                return (5, 1)
+            if "tay nguyen" in low:
+                return (5, 2)
+            return (5, 0)
+        return (num, 0)
+    if "vtv" in low and "can tho" in low:
+        return (10, 0)
+    return (99, 0)
+
+
 def essential_subrank(channel):
-    """Thứ tự bắt buộc trong Kênh Thiết yếu: quốc gia, HN/HTV, SCTV, tỉnh lớn."""
     text = strip_diacritics(" ".join(str(channel.get(k, "")) for k in ("name", "group", "tvg_id"))).lower()
     for pattern, rank in ESSENTIAL_ORDER_RE:
         if pattern.search(text):
@@ -1371,10 +1208,8 @@ def essential_subrank(channel):
 
 
 def classify_group(name, group="", tvg_id="", url=""):
-    """Phân nhóm bằng mã/tên có ranh giới rõ; Kênh Thiết yếu chỉ chứa kênh VN."""
     text = strip_diacritics(f"{group} {name} {tvg_id} {url}").lower()
 
-    # VTV chỉ là VTV1–VTV9, VTV Cần Thơ hoặc hai phiên bản VTV5 vùng miền.
     if re.search(r"\bvtv\s*(?:[1-9](?:\s*(?:tay nam bo|tay nguyen))?|can tho)\b", text):
         return "VTV"
 
@@ -1388,20 +1223,14 @@ def classify_group(name, group="", tvg_id="", url=""):
     local_broadcast_context = bool(re.search(
         r"\b(?:dai|truyen hinh|phat thanh|ptth|television|tv|radio|h[12]|\d+)\b", text
     ))
-    # Tên tỉnh kèm số là đài địa phương; các tỉnh lớn được đưa Thiết yếu.
-    province_with_channel_number = bool(re.search(
-        r"\b(?:" + "|".join(re.escape(p) for p in LOCAL_PROVINCES) + r")\s*\d+\b", text
-    ))
     major_local = local_station or (province and local_broadcast_context)
     thvl_station = re.search(r"\bthvl\s*[1-4]\b", text)
     if national or hanoi_htv or sctv or major_local or thvl_station:
-        # Chỉ cho vào Kênh Thiết yếu nếu có tín hiệu VN đủ cụ thể.
         return "Kênh Thiết yếu"
 
     if re.search(r"\b(?:vtc\s*\d*|vtc)\b", text):
         return "HTV & VTC"
 
-    # Local còn lại: tên tỉnh/đài đầy đủ, không nhận mã ngắn như TH/NA/LA/BT.
     if re.search(r"\b(?:dia phuong|dia dai|dai dia phuong)\b", text) or local_station or province:
         return "Địa phương"
 
@@ -1412,7 +1241,6 @@ def classify_group(name, group="", tvg_id="", url=""):
 
 
 def channel_resolution(channel):
-    """Độ phân giải dùng để xếp hạng: FHD/1080 > HD/720 > SD."""
     flags = channel.get("_flags") or {}
     height = int(flags.get("height") or 0)
     text = strip_diacritics(f"{channel.get('name', '')} {channel.get('url', '')}").lower()
@@ -1426,7 +1254,6 @@ def channel_resolution(channel):
 
 
 def channel_quality_key(channel):
-    """Xếp hạng: live thật, độ phân giải, HTTP, tốc độ, ít header, bitrate."""
     resolution = channel_resolution(channel)
     response_ms = channel.get("_response_ms")
     speed = -(response_ms if isinstance(response_ms, (int, float)) else 10**9)
@@ -1444,7 +1271,7 @@ def channel_quality_key(channel):
 
 
 def split_primary_and_backups(channels):
-    """Chia tối đa 3 URL sống theo identity an toàn; không nhập nhầm số/vùng."""
+    """Chia luồng chính và giữ toàn bộ luồng dự phòng còn sống khác URL."""
     groups = []
     for channel in channels:
         name = channel.get("name", "")
@@ -1462,43 +1289,31 @@ def split_primary_and_backups(channels):
     backups = []
     for bucket in groups:
         items = sorted(bucket["items"], key=channel_quality_key, reverse=True)
-        # URL chỉ dedup theo URL nguyên văn; chỉ URL đã xác minh live được đưa vào danh sách.
-        unique_live = []
+        unique_alive = []
         seen_urls = set()
         for item in items:
-            if not item.get("verified_live") or item.get("_soft_pass"):
+            if not (item.get("verified_live") or item.get("_soft_pass") or item.get("relaxed_live")):
                 continue
             url = item.get("url", "").strip()
             if not url or url in seen_urls:
                 continue
             seen_urls.add(url)
-            unique_live.append(item)
-        if not unique_live:
-            # all.m3u còn có thể chứa soft-pass, nhưng không gọi soft-pass là backup live.
-            soft_items = [i for i in items if i.get("_soft_pass")]
-            if soft_items:
-                primary.append(soft_items[0])
+            unique_alive.append(item)
+        if not unique_alive:
             continue
 
-        primary.append(unique_live[0])
-        for backup_index, original in enumerate(unique_live[1:MAX_STREAMS_PER_NAME], start=1):
+        primary.append(unique_alive[0])
+        for backup_index, original in enumerate(unique_alive[1:], start=1):
             item = dict(original)
             item["group"] = GROUP_BACKUP
             item["_sort_group"] = original.get("group", GROUP_FALLBACK)
             item["_identity_name"] = bucket["identity_name"]
-            item["name"] = f"{clean_field(item['name'])} ({backup_index})"
+            item["name"] = f"{clean_field(original['name'])} ({backup_index})"
             backups.append(item)
     return primary, backups
 
 
-BACKUP_NAME_RE = re.compile(r"\s*\((?:backup\s*\d+|server\s*\d+)\)$", re.IGNORECASE)
-
-
 def natural_key(text):
-    """
-    Natural sort: 'VTV1' < 'VTV2' < 'VTV9' < 'VTV10'.
-    Tách chạy chữ số thành số nguyên để so sánh, chữ thường.
-    """
     parts = re.split(r"(\d+)", (text or "").lower())
     return tuple(
         (1, int(part), "") if part.isdigit() else (0, 0, part)
@@ -1508,15 +1323,22 @@ def natural_key(text):
 
 
 def sort_channels(channels):
-    """Sắp xếp 12 nhóm cố định; nhóm dự phòng luôn ở cuối."""
+    """Sắp xếp nhóm theo GROUP_RANKS; Kênh Dự phòng luôn đứng cuối cùng."""
     def sort_key(channel):
         norm = normalize_name(channel["name"])
         channel_name = channel.get("name", "")
+        actual_group = channel.get("group", "")
+        origin_group = channel.get("_sort_group", actual_group)
+        is_backup = (actual_group == GROUP_BACKUP)
         vietnamese_rank = 0 if is_vietnamese_channel(channel) else 1
-        group = channel.get("_sort_group", channel.get("group", ""))
-        essential_rank = essential_subrank(channel) if group == "Kênh Thiết yếu" else 0
+        group_rank = GROUP_RANKS[GROUP_BACKUP] if is_backup else GROUP_RANKS.get(actual_group, GROUP_RANKS[GROUP_FALLBACK])
+        origin_group_rank = GROUP_RANKS.get(origin_group, GROUP_RANKS[GROUP_FALLBACK])
+        vtv_rank = vtv_subrank(channel_name) if origin_group == "VTV" else (0, 0)
+        essential_rank = essential_subrank(channel) if origin_group == "Kênh Thiết yếu" else 0
         return (
-            GROUP_RANKS.get(group, GROUP_RANKS[GROUP_FALLBACK]),
+            group_rank,
+            origin_group_rank,
+            vtv_rank,
             essential_rank,
             vietnamese_rank,
             natural_key(norm),
@@ -1528,7 +1350,6 @@ def sort_channels(channels):
 
 
 def dedupe_by_url(channels):
-    """Giữ kênh điểm cao nhất cho mỗi URL phát cuối cùng (khử trùng theo URL cuối)."""
     best = {}
     for channel in channels:
         key = channel["url"].strip()
@@ -1538,18 +1359,11 @@ def dedupe_by_url(channels):
     return list(best.values())
 
 
-def limit_per_name(channels):
-    """Tương thích API cũ: giữ tối đa 2 luồng, luồng thứ hai là dự phòng."""
-    primary, backups = split_primary_and_backups(channels)
-    return primary + backups[: max(0, len(primary) * (MAX_STREAMS_PER_NAME - 1))]
-
-
 # ══════════════════════════════════════════════════════════════════════════
 # GHI FILE
 # ══════════════════════════════════════════════════════════════════════════
 
 def render_m3u(channels):
-    """Sinh nội dung .m3u: đúng 1 dòng #EXTM3U, LF, UTF-8 không BOM."""
     lines = ["#EXTM3U"]
     for channel in channels:
         name = clean_field(clean_channel_name(channel["name"]))
@@ -1574,7 +1388,6 @@ def render_m3u(channels):
 
 
 def write_playlist(path, content):
-    """Ghi UTF-8 không BOM, xuống dòng LF."""
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(content)
 
@@ -1584,10 +1397,6 @@ def write_playlist(path, content):
 # ══════════════════════════════════════════════════════════════════════════
 
 def short_url(url, limit=52):
-    """
-    Rút gọn URL giữ phần ĐẦU và phần ĐUÔI — đuôi mới là chỗ phân biệt
-    các nguồn cùng nằm trên một host raw.githubusercontent.com.
-    """
     if len(url) <= limit:
         return url
     head_len = max(limit // 3, 12)
@@ -1596,13 +1405,10 @@ def short_url(url, limit=52):
 
 
 def render_table1(source_rows):
-    """Bảng 1 — phân tích từng nguồn đầu vào."""
     headers = ["URL nguồn", "Phát hiện", "File nguồn", "HTTP", "Thô", "H/T", "Đạt", "Loại"]
     widths = [52, 10, 22, 5, 6, 8, 5, 5]
     sep = "-+-".join("-" * w for w in widths)
-    out = [sep]
-    out.append(" | ".join(h.ljust(w) for h, w in zip(headers, widths)))
-    out.append(sep)
+    out = [sep, " | ".join(h.ljust(w) for h, w in zip(headers, widths)), sep]
     for row in source_rows:
         values = [
             short_url(row["url"]),
@@ -1620,7 +1426,6 @@ def render_table1(source_rows):
 
 
 def render_table2(reasons):
-    """Bảng 2 — lý do loại kênh."""
     out = ["-" * 58, f"{'Lý do'.ljust(40)} {'Số kênh'.rjust(10)}", "-" * 58]
     for reason, count in reasons.most_common():
         out.append(f"{reason.ljust(40)} {str(count).rjust(10)}")
@@ -1629,15 +1434,13 @@ def render_table2(reasons):
 
 
 def md_table(headers, rows):
-    out = ["| " + " | ".join(headers) + " |"]
-    out.append("|" + "|".join(["---"] * len(headers)) + "|")
+    out = ["| " + " | ".join(headers) + " |", "|" + "|".join(["---"] * len(headers)) + "|"]
     for row in rows:
         out.append("| " + " | ".join(str(cell) for cell in row) + " |")
     return "\n".join(out)
 
 
 def write_step_summary(tables):
-    """Ghi báo cáo vào $GITHUB_STEP_SUMMARY (nếu có)."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
@@ -1646,6 +1449,11 @@ def write_step_summary(tables):
             handle.write(tables)
     except OSError as exc:
         log(f"  ! Không ghi được GITHUB_STEP_SUMMARY: {exc}")
+
+
+def per_source_rejected(stats, passed_count):
+    total = stats["total_raw"]
+    return 0 if total == 0 else max(total - passed_count, 0)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -1659,14 +1467,12 @@ def main():
     log(f" curl: {CURL} | luồng kiểm tra kênh: {MAX_WORKERS}")
     log("=" * 72)
 
-    # ── TẦNG 1: khám phá nguồn ────────────────────────────────────────────
     log("\n[TẦNG 1] Khám phá nguồn đầu vào từ upstream")
     clone_report = []
     discovered = []
     with tempfile.TemporaryDirectory(prefix="myly_upstream_") as workdir:
         for repo in UPSTREAM_REPOS:
             discovered.extend(discover_from_repo(repo, workdir, clone_report))
-    # TemporaryDirectory đã xoá sạch bản clone khi ra khỏi khối with
 
     clone_ok = any(item.get("ok") for item in clone_report)
     entries, notes = build_source_list(discovered, clone_ok)
@@ -1688,9 +1494,8 @@ def main():
                 + (f"  [{stats['note']}]" if stats["note"] else "")
             )
 
-    # ── Gộp & khử trùng kênh thô ──────────────────────────────────────────
     log("\n[TẦNG 1] Gộp kênh từ các nguồn sống, khử trùng theo URL kênh ...")
-    channel_sources = defaultdict(set)   # url kênh thô -> tập nguồn chứa nó
+    channel_sources = defaultdict(set)
     unique_channels = {}
     for stats in source_stats:
         if not stats["ok"]:
@@ -1706,7 +1511,6 @@ def main():
             else:
                 unique_channels[url]["_sources"] = channel_sources[url]
 
-    # Kênh ghim: luôn tham gia, kể cả khi không nguồn nào chứa
     for pinned in PINNED_CHANNELS:
         url = pinned["url"]
         channel_sources.setdefault(url, set()).add("PINNED_CHANNELS")
@@ -1727,7 +1531,6 @@ def main():
     candidates = list(unique_channels.values())
     log(f"  · {len(candidates)} kênh duy nhất cần kiểm tra (đã gộp {len(PINNED_CHANNELS)} kênh ghim)")
 
-    # ── TẦNG 2: kiểm tra tương thích ──────────────────────────────────────
     log(f"\n[TẦNG 2] Kiểm tra tương thích Android 4.4.4 ({MAX_WORKERS} luồng) ...")
     passed = []
     reasons = Counter()
@@ -1767,6 +1570,7 @@ def main():
                 channel["score"] = outcome["score"]
                 channel["_flags"] = outcome["flags"]
                 channel["verified_live"] = outcome.get("verified_live", False)
+                channel["relaxed_live"] = outcome.get("relaxed_live", False)
                 channel["_response_ms"] = outcome.get("_response_ms", 0)
                 if outcome.get("soft_pass"):
                     channel["_soft_pass"] = outcome.get("soft_reason", "")
@@ -1778,8 +1582,7 @@ def main():
             record(channel, False, outcome["reason"])
 
     if soft_passed:
-        log(f"  ! {len(soft_passed)} kênh VN thiết yếu được giữ lại nhờ soft-pass "
-            f"(không xác minh được từ IP hiện tại — có thể do geo-block):")
+        log(f"  ! {len(soft_passed)} kênh VN thiết yếu được giữ lại nhờ soft-pass:")
         for name, reason in soft_passed:
             log(f"      - {name}: {reason}")
 
@@ -1796,20 +1599,22 @@ def main():
     passed = [c for c in passed if not c.get("_adult_filtered")]
     deduped = dedupe_by_url(passed)
     primary, backups = split_primary_and_backups(deduped)
-    # Ưu tiên kênh Việt trước kênh nước ngoài trong mỗi nhóm; Thiết yếu theo nhóm ưu tiên riêng.
     aggregate_channels = sort_channels(primary + backups)
 
-    all_channels = [c for c in aggregate_channels if c.get("verified_live") or c.get("_soft_pass")]
+    all_channels = [
+        c for c in aggregate_channels
+        if c.get("verified_live") or c.get("_soft_pass") or c.get("relaxed_live")
+    ]
     android_candidates = [
         c for c in primary + backups
-        if c.get("verified_live") and not c.get("_soft_pass")
+        if (c.get("verified_live") and not c.get("_soft_pass")) or c.get("relaxed_live")
     ]
-    android_candidates.sort(key=channel_quality_key, reverse=True)
     android_channels = sort_channels(android_candidates)
     http_only = [
         c for c in android_channels
-        if c["url"].lower().startswith("http://") and c.get("verified_live")
+        if c["url"].lower().startswith("http://")
     ]
+
     source_rows = []
     for stats in sorted(source_stats, key=lambda s: -per_source_pass.get(s["url"], 0)):
         source_rows.append(
@@ -1822,9 +1627,7 @@ def main():
                 "http_raw": stats["http_raw"],
                 "https_raw": stats["https_raw"],
                 "passed": per_source_pass.get(stats["url"], 0),
-                "rejected": per_source_rejected(
-                    stats, per_source_pass.get(stats["url"], 0)
-                ),
+                "rejected": per_source_rejected(stats, per_source_pass.get(stats["url"], 0)),
             }
         )
 
@@ -1833,10 +1636,6 @@ def main():
 
     log("\nBẢNG 1 — PHÂN TÍCH TỪNG NGUỒN ĐẦU VÀO")
     log(render_table1(source_rows))
-    log(
-        "Ghi chú: 'Thô' = số kênh thô trong nguồn; 'H/T' = HTTP/HTTPS thô; "
-        "'Đạt' = kênh sống cho Android 4.4.4 (một kênh có thể đến từ nhiều nguồn)."
-    )
 
     log("\nBẢNG 2 — LÝ DO BỊ LOẠI Ở TẦNG KÊNH")
     log(render_table2(reasons))
@@ -1846,7 +1645,6 @@ def main():
     log(f"  {OUTPUT_MAIN} : {len(android_channels)} kênh (HTTP {http_main} / HTTPS {https_main})")
     log(f"  {OUTPUT_HTTP} : {len(http_only)} kênh")
 
-    # ── Ghi file, có cơ chế an toàn ───────────────────────────────────────
     log("\n[GHI FILE]")
     if not android_channels:
         log("  ! Không có kênh HTTP 200 hợp lệ -> KHÔNG ghi đè playlist .m3u cũ.")
@@ -1858,23 +1656,14 @@ def main():
         log(f"  ✓ {OUTPUT_MAIN} ({len(android_channels)} kênh)")
         log(f"  ✓ {OUTPUT_HTTP} ({len(http_only)} kênh)")
 
-        log(f"\n20 dòng đầu của {OUTPUT_MAIN}:")
-        with open(OUTPUT_MAIN, "r", encoding="utf-8") as handle:
-            for idx, line in enumerate(handle):
-                if idx >= 20:
-                    break
-                log("    " + line.rstrip("\n"))
-
-    # ── Gợi ý FALLBACK_SOURCES ────────────────────────────────────────────
     live_sources = [s["url"] for s in source_stats if s["ok"]]
     if live_sources:
-        log("\nGỢI Ý FALLBACK_SOURCES (dán vào đầu update.py nếu muốn có lưới an toàn):")
+        log("\nGỢI Ý FALLBACK_SOURCES:")
         log("FALLBACK_SOURCES = [")
         for url in live_sources[:20]:
             log(f'    "{url}",')
         log("]")
 
-    # ── GITHUB_STEP_SUMMARY ───────────────────────────────────────────────
     summary_parts = ["\n## Bảng 1 — Phân tích nguồn đầu vào\n"]
     summary_parts.append(
         md_table(
@@ -1903,26 +1692,10 @@ def main():
     summary_parts.append(f"- `{OUTPUT_ALL}`: **{len(all_channels)}** kênh (live + soft-pass, khử trùng)")
     summary_parts.append(f"- `{OUTPUT_MAIN}`: **{len(android_channels)}** kênh (HTTP {http_main} / HTTPS {https_main})")
     summary_parts.append(f"- `{OUTPUT_HTTP}`: **{len(http_only)}** kênh")
-    if soft_passed:
-        summary_parts.append(
-            f"- Kênh VN thiết yếu giữ lại nhờ soft-pass (không xác minh được từ IP hiện tại): "
-            + ", ".join(f"{n} ({r})" for n, r in soft_passed)
-        )
     write_step_summary("\n".join(summary_parts) + "\n")
 
     log("\n✅ Hoàn tất.")
     return 0
-
-
-def per_source_rejected(stats, passed_count):
-    """
-    Số kênh của nguồn bị loại ở tầng kênh = số kênh thô trừ số kênh đạt.
-    Nếu nguồn không sống, toàn bộ kênh thô (nếu đếm được) coi như bị loại.
-    """
-    total = stats["total_raw"]
-    if total == 0:
-        return 0
-    return max(total - passed_count, 0)
 
 
 if __name__ == "__main__":
